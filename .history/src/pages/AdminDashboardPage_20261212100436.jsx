@@ -1,0 +1,1553 @@
+import { useEffect, useState } from 'react';
+import { BrandLogo } from '../components/BrandLogo';
+import {
+  adminDelete,
+  adminGet,
+  adminPatch,
+  adminPost,
+  adminPut,
+  downloadDonationsCsv,
+  fetchAdminMe,
+  getStoredToken,
+  loginAdmin,
+  setStoredToken,
+  uploadAdminImage,
+} from '../services/api';
+
+const ADMIN_TABS = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'applications', label: 'Volunteer Applications' },
+  { id: 'volunteers', label: 'Volunteers' },
+  { id: 'projects', label: 'Reforestation Projects' },
+  { id: 'donations', label: 'Donations' },
+  { id: 'prospects', label: 'Prospects / Contacts' },
+  { id: 'gallery', label: 'Content & Gallery' },
+  { id: 'settings', label: 'Settings' },
+];
+
+const APP_STATUSES = ['New', 'Under Review', 'Approved', 'Rejected', 'Completed', 'Cancelled'];
+const PROJECT_STATUSES = ['Planning', 'Active', 'In Progress', 'Completed', 'On Hold'];
+const DONATION_STATUSES = ['Recorded', 'Pending Verification', 'Verified', 'Cancelled'];
+const PROSPECT_STATUSES = ['New', 'Contacted', 'Qualified', 'Archived'];
+const GALLERY_CATEGORIES = ['Landscapes', 'Volunteers', 'Nursery', 'Reforestation', 'Camp'];
+
+export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
+  const [adminUser, setAdminUser] = useState(null);
+  const [checkingAuth, setCheckingAuth] = useState(Boolean(getStoredToken()));
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [notice, setNotice] = useState('');
+
+  const [dashboard, setDashboard] = useState(null);
+  const [applications, setApplications] = useState([]);
+  const [appFilter, setAppFilter] = useState('All');
+  const [selectedApp, setSelectedApp] = useState(null);
+  const [volunteers, setVolunteers] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [donations, setDonations] = useState([]);
+  const [donationReport, setDonationReport] = useState(null);
+  const [prospects, setProspects] = useState([]);
+  const [gallery, setGallery] = useState([]);
+  const [settings, setSettings] = useState(null);
+  const [emailLogs, setEmailLogs] = useState([]);
+  const [appNotesDraft, setAppNotesDraft] = useState('');
+
+  // Inline create/edit form states
+  const [volunteerForm, setVolunteerForm] = useState({
+    fullName: '',
+    email: '',
+    phone: '',
+    country: '',
+    volunteerType: 'Individual',
+    assignedProject: '',
+    arrivalDate: '',
+    hoursLogged: 0,
+    status: 'Scheduled',
+  });
+  const [projectForm, setProjectForm] = useState({
+    id: '',
+    name: '',
+    location: '',
+    shortDescription: '',
+    fullDescription: '',
+    coverImage: '/uploads/project-ridge.jpg',
+    startDate: '',
+    status: 'Active',
+    area: '5.0 ha',
+    treesPlanted: 0,
+    targetTrees: 5000,
+    progress: 0,
+    speciesText: '',
+    objectivesText: '',
+    isPublished: true,
+  });
+  const [updateForm, setUpdateForm] = useState({
+    projectId: '',
+    title: '',
+    note: '',
+    treesPlanted: '',
+    progress: '',
+  });
+  const [donationForm, setDonationForm] = useState({
+    donorName: '',
+    donorEmail: '',
+    amount: 50,
+    frequency: 'One-Time',
+    purpose: 'Seeds & Native Seedlings',
+    projectRef: '',
+    status: 'Recorded',
+    paymentReference: '',
+    notes: '',
+  });
+  const [prospectForm, setProspectForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    organization: '',
+    interestArea: 'General Inquiry',
+    message: '',
+  });
+  const [galleryForm, setGalleryForm] = useState({
+    title: '',
+    category: 'Reforestation',
+    section: 'Central Highlands',
+    caption: '',
+    imageUrl: '/uploads/project-ridge.jpg',
+  });
+
+  const flashNotice = (msg) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(''), 3500);
+  };
+
+  const loadAllAdminData = async () => {
+    const [dashRes, appRes, volRes, projRes, donRes, repRes, prosRes, galRes, setRes, logRes] =
+      await Promise.all([
+        adminGet('/dashboard'),
+        adminGet('/applications'),
+        adminGet('/volunteers'),
+        adminGet('/projects'),
+        adminGet('/donations'),
+        adminGet('/donations/report'),
+        adminGet('/prospects'),
+        adminGet('/gallery'),
+        adminGet('/settings'),
+        adminGet('/email-logs'),
+      ]);
+    setDashboard(dashRes);
+    setApplications(appRes.applications || []);
+    setVolunteers(volRes.volunteers || []);
+    setProjects(projRes.projects || []);
+    setDonations(donRes.donations || []);
+    setDonationReport(repRes || null);
+    setProspects(prosRes.prospects || []);
+    setGallery(galRes.items || []);
+    setSettings(setRes.settings || {});
+    setEmailLogs(logRes.logs || []);
+    if (onDataMutated) onDataMutated();
+  };
+
+  useEffect(() => {
+    const token = getStoredToken();
+    if (!token) {
+      setCheckingAuth(false);
+      return;
+    }
+    fetchAdminMe()
+      .then((res) => {
+        setAdminUser(res.admin);
+        return loadAllAdminData();
+      })
+      .catch(() => {
+        setStoredToken('');
+        setAdminUser(null);
+      })
+      .finally(() => setCheckingAuth(false));
+  }, []);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    try {
+      const res = await loginAdmin(loginEmail, loginPassword);
+      setStoredToken(res.token);
+      setAdminUser(res.admin);
+      await loadAllAdminData();
+    } catch (err) {
+      setLoginError(err.message || 'Unable to sign in.');
+    }
+  };
+
+  const handleLogout = () => {
+    setStoredToken('');
+    setAdminUser(null);
+  };
+
+  const handleImageFileUpload = async (file, onUrl) => {
+    if (!file) return;
+    try {
+      const { url } = await uploadAdminImage(file);
+      onUrl(url);
+      flashNotice('Image uploaded.');
+    } catch (err) {
+      flashNotice(err.message);
+    }
+  };
+
+  if (checkingAuth) {
+    return <div className="admin-loading">Checking administrator session...</div>;
+  }
+
+  if (!adminUser) {
+    return (
+      <div className="admin-login-shell">
+        <div className="admin-login-card">
+          <div style={{ marginBottom: '1.25rem' }}>
+            <BrandLogo variant="light" />
+          </div>
+          <h1>Camp Administration</h1>
+          <p>
+            Sign in with your administrator credentials to manage volunteer applications,
+            reforestation sections, volunteers, donations, and inquiries.
+          </p>
+          {loginError && <div className="admin-error">{loginError}</div>}
+          <form onSubmit={handleLogin} className="admin-login-form">
+            <div className="form-field">
+              <label htmlFor="admin-email">Administrator Email</label>
+              <input
+                id="admin-email"
+                type="email"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                placeholder="admin@rewildsrilanka.org"
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="admin-password">Password</label>
+              <input
+                id="admin-password"
+                type="password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
+              Sign In to Dashboard
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline-dark btn-sm"
+              style={{ width: '100%' }}
+              onClick={onExitAdmin}
+            >
+              ← Return to Public Website
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const filteredApplications =
+    appFilter === 'All'
+      ? applications
+      : applications.filter((a) => a.status === appFilter);
+
+  const resetProjectForm = () =>
+    setProjectForm({
+      id: '',
+      name: '',
+      location: '',
+      shortDescription: '',
+      fullDescription: '',
+      coverImage: '/uploads/project-ridge.jpg',
+      startDate: '',
+      status: 'Active',
+      area: '5.0 ha',
+      treesPlanted: 0,
+      targetTrees: 5000,
+      progress: 0,
+      speciesText: '',
+      objectivesText: '',
+      isPublished: true,
+    });
+
+  return (
+    <div className="admin-shell">
+      <header className="admin-topbar">
+        <div className="admin-topbar-left">
+          <BrandLogo variant="dark" compact />
+          <div>
+            <strong>Rewild Sri Lanka · Administration</strong>
+            <small>{adminUser.email}</small>
+          </div>
+        </div>
+        <div className="admin-topbar-actions">
+          <button type="button" className="btn btn-outline-light btn-sm" onClick={onExitAdmin}>
+            View Public Site
+          </button>
+          <button type="button" className="btn btn-light btn-sm" onClick={handleLogout}>
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      <div className="admin-body">
+        <aside className="admin-sidebar" aria-label="Administration sections">
+          {ADMIN_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`admin-nav-btn ${activeTab === tab.id ? 'active' : ''}`}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </aside>
+
+        <main className="admin-content">
+          {notice && <div className="admin-toast">{notice}</div>}
+
+          {/* 1. DASHBOARD */}
+          {activeTab === 'dashboard' && dashboard && (
+            <div>
+              <h2>Overview</h2>
+              <div className="admin-kpi-grid">
+                <div className="admin-kpi-card">
+                  <span>Total Applications</span>
+                  <strong>{dashboard.stats.totalApplications}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span>Pending Review</span>
+                  <strong>{dashboard.stats.pendingApplications}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span>Registered Volunteers</span>
+                  <strong>{dashboard.stats.approvedVolunteers}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span>Active Projects</span>
+                  <strong>{dashboard.stats.activeProjects}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span>Recorded Donations</span>
+                  <strong>${dashboard.stats.totalDonationsAmount.toLocaleString()}</strong>
+                </div>
+                <div className="admin-kpi-card">
+                  <span>New Prospects</span>
+                  <strong>{dashboard.stats.newProspects}</strong>
+                </div>
+              </div>
+
+              <div className="admin-panel" style={{ marginTop: '1.5rem' }}>
+                <h3>Recent Activities</h3>
+                <div className="admin-activity-list">
+                  {dashboard.recentActivities.map((act) => (
+                    <div key={act.id} className="admin-activity-item">
+                      <span className="program-tag" style={{ marginBottom: 0 }}>
+                        {act.kind}
+                      </span>
+                      <div>
+                        <strong>{act.title}</strong>
+                        <small>{act.detail}</small>
+                      </div>
+                      <span className="admin-date">
+                        {new Date(act.date).toLocaleDateString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 2. VOLUNTEER APPLICATIONS */}
+          {activeTab === 'applications' && (
+            <div>
+              <div className="admin-section-head">
+                <h2>Volunteer Applications</h2>
+                <div className="gallery-filters">
+                  {['All', ...APP_STATUSES].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`filter-chip ${appFilter === st ? 'active' : ''}`}
+                      onClick={() => setAppFilter(st)}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="admin-panel table-wrap">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Applicant</th>
+                      <th>Type</th>
+                      <th>Country</th>
+                      <th>Arrival / Duration</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredApplications.map((app) => (
+                      <tr key={app._id}>
+                        <td>
+                          <strong>{app.fullName}</strong>
+                          <small>{app.email}</small>
+                        </td>
+                        <td>
+                          {app.applicationType}
+                          {app.participantsCount > 1 && ` (${app.participantsCount})`}
+                        </td>
+                        <td>{app.country}</td>
+                        <td>
+                          {app.arrivalDate || 'Flexible'} · {app.duration}
+                        </td>
+                        <td>
+                          <select
+                            value={app.status}
+                            onChange={async (e) => {
+                              await adminPatch(`/applications/${app._id}`, {
+                                status: e.target.value,
+                              });
+                              await loadAllAdminData();
+                              flashNotice(`Application marked ${e.target.value}.`);
+                            }}
+                          >
+                            {APP_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="admin-actions-cell">
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark btn-sm"
+                            onClick={() => {
+                              setSelectedApp(app);
+                              setAppNotesDraft(app.adminNotes || '');
+                            }}
+                          >
+                            Details
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={async () => {
+                              await adminPost(`/applications/${app._id}/register-volunteer`, {});
+                              await loadAllAdminData();
+                              flashNotice('Applicant approved and registered as volunteer.');
+                            }}
+                          >
+                            Approve &amp; Register
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {selectedApp && (
+                <div className="admin-panel" style={{ marginTop: '1.25rem' }}>
+                  <div className="admin-section-head">
+                    <h3>Application Details — {selectedApp.fullName}</h3>
+                    <button
+                      type="button"
+                      className="btn btn-outline-dark btn-sm"
+                      onClick={() => setSelectedApp(null)}
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="admin-detail-grid">
+                    <div><strong>Reference ID:</strong> #{selectedApp._id}</div>
+                    <div><strong>Email:</strong> {selectedApp.email}</div>
+                    <div><strong>Phone / WhatsApp:</strong> {selectedApp.phone}</div>
+                    <div><strong>Country:</strong> {selectedApp.country}</div>
+                    <div><strong>Type:</strong> {selectedApp.applicationType}</div>
+                    {selectedApp.groupName && (
+                      <div><strong>Group / School:</strong> {selectedApp.groupName}</div>
+                    )}
+                    {selectedApp.contactPerson && (
+                      <div><strong>Contact Person:</strong> {selectedApp.contactPerson}</div>
+                    )}
+                    <div><strong>Participants:</strong> {selectedApp.participantsCount}</div>
+                    <div><strong>Experience:</strong> {selectedApp.experience || '—'}</div>
+                    <div><strong>Motivation:</strong> {selectedApp.motivation || '—'}</div>
+                    <div><strong>Comments:</strong> {selectedApp.comments || '—'}</div>
+                    {selectedApp.additionalInfo && (
+                      <div><strong>Group Info:</strong> {selectedApp.additionalInfo}</div>
+                    )}
+                  </div>
+                  <div className="form-field" style={{ marginTop: '1rem' }}>
+                    <label>Coordinator Notes (shown to applicant on status lookup)</label>
+                    <textarea
+                      rows="2"
+                      value={appNotesDraft}
+                      onChange={(e) => setAppNotesDraft(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ marginTop: '1rem', display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={async () => {
+                        const res = await adminPatch(`/applications/${selectedApp._id}`, {
+                          adminNotes: appNotesDraft,
+                        });
+                        setSelectedApp(res.application);
+                        await loadAllAdminData();
+                        flashNotice('Coordinator notes saved.');
+                      }}
+                    >
+                      Save Notes
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline-dark btn-sm"
+                      onClick={async () => {
+                        await adminDelete(`/applications/${selectedApp._id}`);
+                        setSelectedApp(null);
+                        await loadAllAdminData();
+                        flashNotice('Application deleted.');
+                      }}
+                    >
+                      Delete Application
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. VOLUNTEERS */}
+          {activeTab === 'volunteers' && (
+            <div>
+              <h2>Volunteers</h2>
+              <form
+                className="admin-panel form-grid"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await adminPost('/volunteers', {
+                    ...volunteerForm,
+                    assignedProject: volunteerForm.assignedProject || null,
+                    hoursLogged: Number(volunteerForm.hoursLogged) || 0,
+                  });
+                  setVolunteerForm({
+                    fullName: '',
+                    email: '',
+                    phone: '',
+                    country: '',
+                    volunteerType: 'Individual',
+                    assignedProject: '',
+                    arrivalDate: '',
+                    hoursLogged: 0,
+                    status: 'Scheduled',
+                  });
+                  await loadAllAdminData();
+                  flashNotice('Volunteer registered.');
+                }}
+              >
+                <div className="form-field">
+                  <label>Full Name</label>
+                  <input
+                    required
+                    value={volunteerForm.fullName}
+                    onChange={(e) =>
+                      setVolunteerForm({ ...volunteerForm, fullName: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Email</label>
+                  <input
+                    required
+                    type="email"
+                    value={volunteerForm.email}
+                    onChange={(e) =>
+                      setVolunteerForm({ ...volunteerForm, email: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Country</label>
+                  <input
+                    value={volunteerForm.country}
+                    onChange={(e) =>
+                      setVolunteerForm({ ...volunteerForm, country: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Assigned Section</label>
+                  <select
+                    value={volunteerForm.assignedProject}
+                    onChange={(e) =>
+                      setVolunteerForm({ ...volunteerForm, assignedProject: e.target.value })
+                    }
+                  >
+                    <option value="">General Camp</option>
+                    {projects.map((p) => (
+                      <option key={p._id} value={p._id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Hours Logged</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={volunteerForm.hoursLogged}
+                    onChange={(e) =>
+                      setVolunteerForm({ ...volunteerForm, hoursLogged: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Status</label>
+                  <select
+                    value={volunteerForm.status}
+                    onChange={(e) =>
+                      setVolunteerForm({ ...volunteerForm, status: e.target.value })
+                    }
+                  >
+                    {['Scheduled', 'Active', 'Completed', 'Inactive'].map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field full">
+                  <button type="submit" className="btn btn-primary btn-sm" style={{ width: 'fit-content' }}>
+                    Register Volunteer
+                  </button>
+                </div>
+              </form>
+
+              <div className="admin-panel table-wrap" style={{ marginTop: '1.25rem' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Section</th>
+                      <th>Hours</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {volunteers.map((vol) => (
+                      <tr key={vol._id}>
+                        <td>
+                          <strong>{vol.fullName}</strong>
+                          <small>{vol.email} · {vol.country}</small>
+                        </td>
+                        <td>{vol.assignedProject?.name || 'General Camp'}</td>
+                        <td>
+                          <input
+                            type="number"
+                            min="0"
+                            style={{ width: '80px' }}
+                            defaultValue={vol.hoursLogged}
+                            onBlur={async (e) => {
+                              const val = Number(e.target.value) || 0;
+                              if (val !== vol.hoursLogged) {
+                                await adminPut(`/volunteers/${vol._id}`, { hoursLogged: val });
+                                await loadAllAdminData();
+                                flashNotice('Volunteer hours updated.');
+                              }
+                            }}
+                          />
+                        </td>
+                        <td>
+                          <select
+                            value={vol.status}
+                            onChange={async (e) => {
+                              await adminPut(`/volunteers/${vol._id}`, { status: e.target.value });
+                              await loadAllAdminData();
+                              flashNotice('Volunteer status updated.');
+                            }}
+                          >
+                            {['Scheduled', 'Active', 'Completed', 'Inactive'].map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark btn-sm"
+                            onClick={async () => {
+                              await adminDelete(`/volunteers/${vol._id}`);
+                              await loadAllAdminData();
+                              flashNotice('Volunteer removed.');
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 4. REFORESTATION PROJECTS */}
+          {activeTab === 'projects' && (
+            <div>
+              <h2>Reforestation Projects</h2>
+              <form
+                className="admin-panel form-grid"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const payload = {
+                    name: projectForm.name,
+                    location: projectForm.location,
+                    shortDescription: projectForm.shortDescription,
+                    fullDescription: projectForm.fullDescription,
+                    coverImage: projectForm.coverImage,
+                    startDate: projectForm.startDate,
+                    status: projectForm.status,
+                    area: projectForm.area,
+                    treesPlanted: Number(projectForm.treesPlanted) || 0,
+                    targetTrees: Number(projectForm.targetTrees) || 1000,
+                    progress: Math.min(100, Math.max(0, Number(projectForm.progress) || 0)),
+                    species: projectForm.speciesText
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                    objectives: projectForm.objectivesText
+                      .split('\n')
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                    isPublished: projectForm.isPublished,
+                  };
+                  if (projectForm.id) {
+                    await adminPut(`/projects/${projectForm.id}`, payload);
+                    flashNotice('Project updated.');
+                  } else {
+                    await adminPost('/projects', payload);
+                    flashNotice('Project created.');
+                  }
+                  resetProjectForm();
+                  await loadAllAdminData();
+                }}
+              >
+                <div className="form-field">
+                  <label>Project / Section Name</label>
+                  <input
+                    required
+                    value={projectForm.name}
+                    onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Mountain Section / Location</label>
+                  <input
+                    required
+                    value={projectForm.location}
+                    onChange={(e) => setProjectForm({ ...projectForm, location: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Status</label>
+                  <select
+                    value={projectForm.status}
+                    onChange={(e) => setProjectForm({ ...projectForm, status: e.target.value })}
+                  >
+                    {PROJECT_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Area Restored</label>
+                  <input
+                    value={projectForm.area}
+                    onChange={(e) => setProjectForm({ ...projectForm, area: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Trees Planted</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={projectForm.treesPlanted}
+                    onChange={(e) =>
+                      setProjectForm({ ...projectForm, treesPlanted: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Progress %</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={projectForm.progress}
+                    onChange={(e) => setProjectForm({ ...projectForm, progress: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Cover Photo URL</label>
+                  <input
+                    value={projectForm.coverImage}
+                    onChange={(e) =>
+                      setProjectForm({ ...projectForm, coverImage: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Or Upload Cover Photo</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) =>
+                      handleImageFileUpload(e.target.files?.[0], (url) =>
+                        setProjectForm({ ...projectForm, coverImage: url })
+                      )
+                    }
+                  />
+                </div>
+                <div className="form-field full">
+                  <label>Short Description</label>
+                  <textarea
+                    rows="2"
+                    required
+                    value={projectForm.shortDescription}
+                    onChange={(e) =>
+                      setProjectForm({ ...projectForm, shortDescription: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field full">
+                  <label>Tree Species (comma-separated)</label>
+                  <input
+                    value={projectForm.speciesText}
+                    onChange={(e) =>
+                      setProjectForm({ ...projectForm, speciesText: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field full" style={{ flexDirection: 'row', gap: '0.75rem' }}>
+                  <button type="submit" className="btn btn-primary btn-sm">
+                    {projectForm.id ? 'Update Project' : 'Create Project'}
+                  </button>
+                  {projectForm.id && (
+                    <button
+                      type="button"
+                      className="btn btn-outline-dark btn-sm"
+                      onClick={resetProjectForm}
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              <form
+                className="admin-panel form-grid"
+                style={{ marginTop: '1.25rem' }}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!updateForm.projectId) return;
+                  await adminPost(`/projects/${updateForm.projectId}/updates`, {
+                    title: updateForm.title,
+                    note: updateForm.note,
+                    treesPlanted:
+                      updateForm.treesPlanted !== '' ? Number(updateForm.treesPlanted) : undefined,
+                    progress:
+                      updateForm.progress !== '' ? Number(updateForm.progress) : undefined,
+                  });
+                  setUpdateForm({ projectId: '', title: '', note: '', treesPlanted: '', progress: '' });
+                  await loadAllAdminData();
+                  flashNotice('Project progress update recorded.');
+                }}
+              >
+                <div className="form-field full">
+                  <strong>Post Field Update &amp; Record Progress</strong>
+                </div>
+                <div className="form-field">
+                  <label>Project</label>
+                  <select
+                    required
+                    value={updateForm.projectId}
+                    onChange={(e) => setUpdateForm({ ...updateForm, projectId: e.target.value })}
+                  >
+                    <option value="">Select section...</option>
+                    {projects.map((p) => (
+                      <option key={p._id} value={p._id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Update Headline</label>
+                  <input
+                    required
+                    value={updateForm.title}
+                    onChange={(e) => setUpdateForm({ ...updateForm, title: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Updated Trees Planted (optional)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={updateForm.treesPlanted}
+                    onChange={(e) =>
+                      setUpdateForm({ ...updateForm, treesPlanted: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Updated Progress % (optional)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={updateForm.progress}
+                    onChange={(e) => setUpdateForm({ ...updateForm, progress: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <label>Field Notes</label>
+                  <textarea
+                    rows="2"
+                    required
+                    value={updateForm.note}
+                    onChange={(e) => setUpdateForm({ ...updateForm, note: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <button type="submit" className="btn btn-accent btn-sm" style={{ width: 'fit-content' }}>
+                    Record Update
+                  </button>
+                </div>
+              </form>
+
+              <div className="admin-panel table-wrap" style={{ marginTop: '1.25rem' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Project</th>
+                      <th>Status</th>
+                      <th>Progress</th>
+                      <th>Published</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {projects.map((p) => (
+                      <tr key={p._id}>
+                        <td>
+                          <strong>{p.name}</strong>
+                          <small>{p.location}</small>
+                        </td>
+                        <td>{p.status}</td>
+                        <td>
+                          {p.treesPlanted.toLocaleString()} trees · {p.progress}%
+                        </td>
+                        <td>{p.isPublished ? 'Published' : 'Archived'}</td>
+                        <td className="admin-actions-cell">
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark btn-sm"
+                            onClick={() =>
+                              setProjectForm({
+                                id: p._id,
+                                name: p.name,
+                                location: p.location,
+                                shortDescription: p.shortDescription,
+                                fullDescription: p.fullDescription || '',
+                                coverImage: p.coverImage || '',
+                                startDate: p.startDate || '',
+                                status: p.status,
+                                area: p.area || '',
+                                treesPlanted: p.treesPlanted,
+                                targetTrees: p.targetTrees,
+                                progress: p.progress,
+                                speciesText: (p.species || []).join(', '),
+                                objectivesText: (p.objectives || []).join('\n'),
+                                isPublished: p.isPublished,
+                              })
+                            }
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark btn-sm"
+                            onClick={async () => {
+                              await adminPut(`/projects/${p._id}`, {
+                                isPublished: !p.isPublished,
+                              });
+                              await loadAllAdminData();
+                              flashNotice(p.isPublished ? 'Project archived.' : 'Project published.');
+                            }}
+                          >
+                            {p.isPublished ? 'Archive' : 'Publish'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark btn-sm"
+                            onClick={async () => {
+                              await adminDelete(`/projects/${p._id}`);
+                              await loadAllAdminData();
+                              flashNotice('Project deleted.');
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 5. DONATIONS */}
+          {activeTab === 'donations' && (
+            <div>
+              <div className="admin-section-head">
+                <h2>Donation Records &amp; Reporting</h2>
+                <button
+                  type="button"
+                  className="btn btn-outline-dark btn-sm"
+                  onClick={async () => {
+                    try {
+                      await downloadDonationsCsv();
+                      flashNotice('CSV report downloaded.');
+                    } catch (err) {
+                      flashNotice(err.message);
+                    }
+                  }}
+                >
+                  Export CSV Report
+                </button>
+              </div>
+
+              {donationReport?.byStatus?.length > 0 && (
+                <div className="admin-kpi-grid" style={{ marginBottom: '1.25rem' }}>
+                  {donationReport.byStatus.map((row, idx) => (
+                    <div key={`${row.status}-${row.currency}-${idx}`} className="admin-kpi-card">
+                      <span>
+                        {row.status} ({row.currency}) · {row.count} record(s)
+                      </span>
+                      <strong>
+                        {row.currency === 'LKR'
+                          ? `LKR ${Number(row.total).toLocaleString()}`
+                          : `$${Number(row.total).toLocaleString()}`}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <form
+                className="admin-panel form-grid"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await adminPost('/donations', {
+                    ...donationForm,
+                    amount: Number(donationForm.amount) || 0,
+                    projectRef: donationForm.projectRef || null,
+                  });
+                  setDonationForm({
+                    donorName: '',
+                    donorEmail: '',
+                    amount: 50,
+                    frequency: 'One-Time',
+                    purpose: 'Seeds & Native Seedlings',
+                    projectRef: '',
+                    status: 'Recorded',
+                    paymentReference: '',
+                    notes: '',
+                  });
+                  await loadAllAdminData();
+                  flashNotice('Donation record added.');
+                }}
+              >
+                <div className="form-field">
+                  <label>Donor / Organization Name</label>
+                  <input
+                    required
+                    value={donationForm.donorName}
+                    onChange={(e) =>
+                      setDonationForm({ ...donationForm, donorName: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Amount (USD)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={donationForm.amount}
+                    onChange={(e) => setDonationForm({ ...donationForm, amount: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Purpose</label>
+                  <input
+                    value={donationForm.purpose}
+                    onChange={(e) => setDonationForm({ ...donationForm, purpose: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Reference / Receipt Note</label>
+                  <input
+                    value={donationForm.paymentReference}
+                    onChange={(e) =>
+                      setDonationForm({ ...donationForm, paymentReference: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field full">
+                  <button type="submit" className="btn btn-primary btn-sm" style={{ width: 'fit-content' }}>
+                    Add Donation Record
+                  </button>
+                </div>
+              </form>
+
+              <div className="admin-panel table-wrap" style={{ marginTop: '1.25rem' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Donor</th>
+                      <th>Amount</th>
+                      <th>Purpose</th>
+                      <th>Date</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {donations.map((d) => (
+                      <tr key={d._id}>
+                        <td>
+                          <strong>{d.donorName}</strong>
+                          <small>{d.paymentReference || d.donorEmail || 'Manual entry'}</small>
+                        </td>
+                        <td>
+                          <strong>${d.amount}</strong> {d.currency}
+                        </td>
+                        <td>{d.purpose}</td>
+                        <td>{d.donatedAt}</td>
+                        <td>
+                          <select
+                            value={d.status}
+                            onChange={async (e) => {
+                              await adminPut(`/donations/${d._id}`, { status: e.target.value });
+                              await loadAllAdminData();
+                              flashNotice('Donation status updated.');
+                            }}
+                          >
+                            {DONATION_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark btn-sm"
+                            onClick={async () => {
+                              await adminDelete(`/donations/${d._id}`);
+                              await loadAllAdminData();
+                              flashNotice('Donation record deleted.');
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 6. PROSPECTS / CONTACTS */}
+          {activeTab === 'prospects' && (
+            <div>
+              <h2>Prospects &amp; Contacts</h2>
+              <form
+                className="admin-panel form-grid"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await adminPost('/prospects', prospectForm);
+                  setProspectForm({
+                    name: '',
+                    email: '',
+                    phone: '',
+                    organization: '',
+                    interestArea: 'General Inquiry',
+                    message: '',
+                  });
+                  await loadAllAdminData();
+                  flashNotice('Prospect saved.');
+                }}
+              >
+                <div className="form-field">
+                  <label>Name</label>
+                  <input
+                    required
+                    value={prospectForm.name}
+                    onChange={(e) => setProspectForm({ ...prospectForm, name: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Email</label>
+                  <input
+                    required
+                    type="email"
+                    value={prospectForm.email}
+                    onChange={(e) => setProspectForm({ ...prospectForm, email: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Interest Area</label>
+                  <select
+                    value={prospectForm.interestArea}
+                    onChange={(e) =>
+                      setProspectForm({ ...prospectForm, interestArea: e.target.value })
+                    }
+                  >
+                    {[
+                      'Volunteering',
+                      'School Visit',
+                      'Group / Corporate',
+                      'Donation / Sponsorship',
+                      'General Inquiry',
+                    ].map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Message / Notes</label>
+                  <input
+                    value={prospectForm.message}
+                    onChange={(e) => setProspectForm({ ...prospectForm, message: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <button type="submit" className="btn btn-primary btn-sm" style={{ width: 'fit-content' }}>
+                    Add Contact
+                  </button>
+                </div>
+              </form>
+
+              <div className="admin-panel table-wrap" style={{ marginTop: '1.25rem' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Contact</th>
+                      <th>Interest</th>
+                      <th>Message</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {prospects.map((p) => (
+                      <tr key={p._id}>
+                        <td>
+                          <strong>{p.name}</strong>
+                          <small>{p.email} {p.phone ? `· ${p.phone}` : ''}</small>
+                        </td>
+                        <td>{p.interestArea}</td>
+                        <td style={{ maxWidth: '280px' }}>{p.message || '—'}</td>
+                        <td>
+                          <select
+                            value={p.status}
+                            onChange={async (e) => {
+                              await adminPut(`/prospects/${p._id}`, { status: e.target.value });
+                              await loadAllAdminData();
+                              flashNotice('Prospect status updated.');
+                            }}
+                          >
+                            {PROSPECT_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-outline-dark btn-sm"
+                            onClick={async () => {
+                              await adminDelete(`/prospects/${p._id}`);
+                              await loadAllAdminData();
+                              flashNotice('Prospect deleted.');
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 7. CONTENT & GALLERY */}
+          {activeTab === 'gallery' && (
+            <div>
+              <h2>Content &amp; Gallery</h2>
+              <form
+                className="admin-panel form-grid"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await adminPost('/gallery', { ...galleryForm, isPublished: true });
+                  setGalleryForm({
+                    title: '',
+                    category: 'Reforestation',
+                    section: 'Central Highlands',
+                    caption: '',
+                    imageUrl: '/uploads/project-ridge.jpg',
+                  });
+                  await loadAllAdminData();
+                  flashNotice('Gallery photo added.');
+                }}
+              >
+                <div className="form-field">
+                  <label>Photo Title</label>
+                  <input
+                    required
+                    value={galleryForm.title}
+                    onChange={(e) => setGalleryForm({ ...galleryForm, title: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Category</label>
+                  <select
+                    value={galleryForm.category}
+                    onChange={(e) => setGalleryForm({ ...galleryForm, category: e.target.value })}
+                  >
+                    {GALLERY_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Mountain Section</label>
+                  <input
+                    value={galleryForm.section}
+                    onChange={(e) => setGalleryForm({ ...galleryForm, section: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Upload Photograph</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) =>
+                      handleImageFileUpload(e.target.files?.[0], (url) =>
+                        setGalleryForm({ ...galleryForm, imageUrl: url })
+                      )
+                    }
+                  />
+                </div>
+                <div className="form-field full">
+                  <label>Image URL</label>
+                  <input
+                    required
+                    value={galleryForm.imageUrl}
+                    onChange={(e) => setGalleryForm({ ...galleryForm, imageUrl: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <label>Caption</label>
+                  <input
+                    value={galleryForm.caption}
+                    onChange={(e) => setGalleryForm({ ...galleryForm, caption: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <button type="submit" className="btn btn-primary btn-sm" style={{ width: 'fit-content' }}>
+                    Add to Gallery
+                  </button>
+                </div>
+              </form>
+
+              <div className="admin-gallery-grid" style={{ marginTop: '1.25rem' }}>
+                {gallery.map((item) => (
+                  <div key={item._id} className="admin-gallery-card">
+                    <img src={item.imageUrl} alt={item.title} />
+                    <div style={{ padding: '0.85rem' }}>
+                      <div className="project-location">{item.category}</div>
+                      <strong style={{ display: 'block', marginBottom: '0.4rem' }}>
+                        {item.title}
+                      </strong>
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline-dark btn-sm"
+                          onClick={async () => {
+                            await adminPut(`/gallery/${item._id}`, {
+                              isPublished: !item.isPublished,
+                            });
+                            await loadAllAdminData();
+                          }}
+                        >
+                          {item.isPublished ? 'Hide' : 'Show'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline-dark btn-sm"
+                          onClick={async () => {
+                            await adminDelete(`/gallery/${item._id}`);
+                            await loadAllAdminData();
+                            flashNotice('Photo deleted.');
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 8. SETTINGS */}
+          {activeTab === 'settings' && settings && (
+            <div>
+              <h2>Camp Settings</h2>
+              <form
+                className="admin-panel form-grid"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await adminPut('/settings', settings);
+                  await loadAllAdminData();
+                  flashNotice('Camp settings saved.');
+                }}
+              >
+                <div className="form-field">
+                  <label>Camp Name</label>
+                  <input
+                    value={settings.campName || ''}
+                    onChange={(e) => setSettings({ ...settings, campName: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Tagline</label>
+                  <input
+                    value={settings.tagline || ''}
+                    onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
+                  />
+                </div>
+                <div className="form-field full">
+                  <label>Hero Headline</label>
+                  <input
+                    value={settings.heroHeadline || ''}
+                    onChange={(e) => setSettings({ ...settings, heroHeadline: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Contact Email</label>
+                  <input
+                    value={settings.contactEmail || ''}
+                    onChange={(e) => setSettings({ ...settings, contactEmail: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Phone / WhatsApp</label>
+                  <input
+                    value={settings.contactPhone || ''}
+                    onChange={(e) => setSettings({ ...settings, contactPhone: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Camp Address</label>
+                  <input
+                    value={settings.address || ''}
+                    onChange={(e) => setSettings({ ...settings, address: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Restored Area Display</label>
+                  <input
+                    value={settings.restoredAreasNote || ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, restoredAreasNote: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-field full">
+                  <button type="submit" className="btn btn-primary btn-sm" style={{ width: 'fit-content' }}>
+                    Save Settings
+                  </button>
+                </div>
+              </form>
+
+              <div className="admin-panel table-wrap" style={{ marginTop: '1.25rem' }}>
+                <h3>Recent Notification Logs</h3>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Recipient</th>
+                      <th>Subject</th>
+                      <th>Delivery Status</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {emailLogs.map((log) => (
+                      <tr key={log.id}>
+                        <td>{log.recipient}</td>
+                        <td>{log.subject}</td>
+                        <td>{log.status}</td>
+                        <td>{new Date(log.created_at).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+

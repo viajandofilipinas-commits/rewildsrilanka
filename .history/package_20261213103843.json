@@ -1,0 +1,31 @@
+{
+  "name": "rewildsrilanka",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:stage1": "VITE_STAGE=1 vite",
+    "dev:stage2": "VITE_STAGE=2 vite",
+    "dev:stage3": "VITE_STAGE=3 vite",
+    "dev:stage4": "VITE_STAGE=4 vite",
+    "dev:stage5": "VITE_STAGE=5 vite",
+    "build": "vite build",
+    "build:stage1": "VITE_STAGE=1 vite build",
+    "build:stage2": "VITE_STAGE=2 vite build",
+    "build:stage3": "VITE_STAGE=3 vite build",
+    "build:stage4": "VITE_STAGE=4 vite build",
+    "build:stage5": "VITE_STAGE=5 vite build",
+    "preview": "vite preview",
+    "server": "npm --prefix server start",
+    "server:dev": "npm --prefix server run dev"
+  },
+  "dependencies": {
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.0.1",
+    "vite": "^8.0.0"
+  }
+}

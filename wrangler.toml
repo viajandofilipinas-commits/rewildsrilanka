@@ -1,0 +1,17 @@
+name = "rewildsrilanka"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ADMIN_NAME = "Camp Administrator"
+ADMIN_EMAIL = "admin@rewildsrilanka.org"
+ADMIN_WHATSAPP_TO = "94777771348"
+PAYHERE_SANDBOX = "true"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rewild-db"
+database_id = "47ad26e1-79fb-4f9e-b312-78cd4c0093d9"
+migrations_dir = "migrations"
+

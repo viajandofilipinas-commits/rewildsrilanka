@@ -1,0 +1,9 @@
+node_modules
+server/node_modules
+server/data
+.wrangler
+.history
+dist
+.DS_Store
+*.local
+server/.env
