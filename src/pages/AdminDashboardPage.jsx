@@ -234,8 +234,13 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
     setWhatsappQrError('');
     setWhatsappTestStatus('');
     try {
-      const result = await sendWhatsAppTest();
-      setWhatsappTestStatus(result.status || 'Test message submitted. Check the recipient phone.');
+      const recipient = settings?.donationConfig?.adminWhatsappNumbers || '';
+      const result = await sendWhatsAppTest(recipient);
+      setWhatsappTestStatus(
+        `${result.status || 'Test message submitted.'}${
+          result.recipient ? ` — recipient: ${result.recipient}` : ''
+        }`
+      );
       await loadAllAdminData();
     } catch (error) {
       setWhatsappQrError(error.message || 'Could not send the WhatsApp test message.');
@@ -246,9 +251,7 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
   };
 
   const whatsappSenderDigits = String(whatsappQrStatus.sender || '').replace(/\D/g, '');
-  const whatsappRecipientDigits = String(
-    settings?.donationConfig?.adminWhatsappNumbers || settings?.contactPhone || ''
-  )
+  const whatsappRecipientDigits = String(settings?.donationConfig?.adminWhatsappNumbers || '')
     .split(',')[0]
     .replace(/\D/g, '');
   const senderMatchesRecipient =
@@ -1540,10 +1543,28 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
           {activeTab === 'settings' && settings && (
             <div>
               <h2>Camp Settings</h2>
-              <section className="admin-panel" style={{ marginBottom: '1.25rem' }}>
-                <div className="admin-section-head">
+              <details className="admin-panel" style={{ marginBottom: '1.25rem' }}>
+                <summary style={{ cursor: 'pointer' }}>
+                  <strong>WhatsApp QR Connection</strong>
+                  <span style={{ display: 'block', marginTop: '0.35rem', color: 'var(--text-muted)' }}>
+                    {whatsappQrStatus.status === 'CONNECTED'
+                      ? `Connected as ${whatsappQrStatus.user || whatsappQrStatus.sender || 'WhatsApp'}${
+                          whatsappQrStatus.sender &&
+                          whatsappQrStatus.user !== whatsappQrStatus.sender
+                            ? ` (${whatsappQrStatus.sender})`
+                            : ''
+                        }${whatsappRecipientDigits ? ` — alerts to +${whatsappRecipientDigits}` : ''}`
+                      : whatsappQrStatus.status === 'QR_READY'
+                        ? 'QR code ready to scan'
+                        : whatsappQrStatus.status === 'CONNECTING'
+                          ? 'Connecting'
+                          : whatsappQrAvailable === false
+                            ? 'API unavailable'
+                            : 'Not connected'}
+                  </span>
+                </summary>
+                <div className="admin-section-head" style={{ marginTop: '1rem' }}>
                   <div>
-                    <h3 style={{ margin: 0 }}>WhatsApp QR Connection</h3>
                     <p style={{ margin: '0.35rem 0 0', color: 'var(--text-muted)' }}>
                       The QR account sends messages. The alert number below is where those messages
                       are delivered; they can be different accounts. QR pairing requires the Node
@@ -1612,7 +1633,7 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
                       type="button"
                       className="btn btn-outline-dark btn-sm"
                       onClick={handleWhatsAppTest}
-                      disabled={whatsappQrBusy}
+                      disabled={whatsappQrBusy || !whatsappRecipientDigits}
                     >
                       {whatsappQrBusy ? 'Sending...' : 'Send Test Message'}
                     </button>
@@ -1623,6 +1644,11 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
                     Alerts will be sent from {whatsappQrStatus.sender} to +{whatsappRecipientDigits}.
                     Different sender and recipient numbers are supported. Use “Send Test Message”
                     to confirm the recipient before relying on alerts.
+                  </p>
+                )}
+                {whatsappQrStatus.status === 'CONNECTED' && !whatsappRecipientDigits && (
+                  <p className="admin-error" style={{ margin: '0.75rem 0 0' }}>
+                    Set the WhatsApp alert recipient in Settings before sending a test or alerts.
                   </p>
                 )}
                 {whatsappTestStatus && (
@@ -1636,7 +1662,7 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
                   </p>
                 )}
                 {whatsappQrError && <p className="admin-error" style={{ margin: '1rem 0 0' }}>{whatsappQrError}</p>}
-              </section>
+              </details>
               <form
                 className="admin-panel form-grid"
                 onSubmit={async (e) => {
@@ -1687,8 +1713,8 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
                 <div className="form-field">
                   <label>WhatsApp Alert Recipient Number(s)</label>
                   <input
-                    placeholder="525570506265"
-                    value={settings.donationConfig?.adminWhatsappNumbers ?? '94777771348'}
+                    placeholder="Country code and number(s)"
+                    value={settings.donationConfig?.adminWhatsappNumbers ?? ''}
                     onChange={(e) =>
                       setSettings({
                         ...settings,

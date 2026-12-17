@@ -1,5 +1,9 @@
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
-const WHATSAPP_API_BASE = (import.meta.env.VITE_WHATSAPP_API_URL || API_BASE).replace(/\/$/, '');
+const WHATSAPP_API_BASE = (
+  import.meta.env.VITE_WHATSAPP_API_URL ||
+  import.meta.env.VITE_WHATSAPP_QR_API_URL ||
+  API_BASE
+).replace(/\/$/, '');
 const TOKEN_KEY = 'rewild_admin_token';
 
 export function getStoredToken() {
@@ -111,7 +115,8 @@ const whatsappAdminPost = (path, payload) =>
 export const getWhatsAppQrStatus = () => whatsappAdminGet('/whatsapp/status');
 export const connectWhatsAppQr = () => whatsappAdminPost('/whatsapp/connect', {});
 export const disconnectWhatsAppQr = () => whatsappAdminPost('/whatsapp/disconnect', {});
-export const sendWhatsAppTest = () => whatsappAdminPost('/whatsapp/test', {});
+export const sendWhatsAppTest = (recipient) =>
+  whatsappAdminPost('/whatsapp/test', { recipient });
 
 export const uploadAdminImage = (file) => {
   const formData = new FormData();

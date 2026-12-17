@@ -38,8 +38,11 @@ No Git repository or custom domain is required to launch a UAT environment on Cl
    Go to **Workers & Pages → rewildsrilanka-uat → Settings → Variables and Secrets** and add:
    - `AUTH_SECRET`: a long random secret string
    - `ADMIN_PASSWORD`: strong password for `admin@rewildsrilanka.org`
-   - `ADMIN_WHATSAPP_TO`: `94777771348`
    - *(Optional)* `CALLMEBOT_APIKEY`, `RESEND_API_KEY`, `PAYHERE_MERCHANT_ID`, `PAYHERE_MERCHANT_SECRET`, `PAYHERE_SANDBOX=true`
+
+   Configure WhatsApp recipients in **Admin → Settings → WhatsApp Alert Recipient Number(s)**.
+   WhatsApp notifications are skipped when this setting is empty; they never fall back to a
+   public contact number or an environment default.
 
    Also link the D1 binding under **Settings → Bindings → Add → D1 database** (`Variable name: DB` → `rewild-db-uat`), then run `npm run uat:deploy` once more if needed.
 

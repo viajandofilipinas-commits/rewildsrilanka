@@ -17,6 +17,7 @@ import {
   connectWhatsAppQr,
   disconnectWhatsAppQr,
   getWhatsAppQrStatus,
+  sendWhatsAppQrMessage,
 } from '../services/whatsappQr.js';
 import { sendAdminWhatsAppNotification } from '../services/whatsapp.js';
 
@@ -908,7 +909,33 @@ router.post('/whatsapp/disconnect', async (_req, res, next) => {
   }
 });
 
-router.post('/whatsapp/test', async (_req, res, next) => {
+router.post('/whatsapp/send', async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const recipients = (Array.isArray(body.recipients) ? body.recipients : [])
+      .map((phone) => String(phone || '').replace(/\D/g, ''))
+      .filter(Boolean);
+    const message = typeof body.message === 'string' ? body.message : '';
+    if (recipients.length === 0 || !message.trim()) {
+      return res.status(400).json({ error: 'At least one recipient and a message are required.' });
+    }
+
+    const result = await sendWhatsAppQrMessage({
+      recipients,
+      subject: typeof body.subject === 'string' ? body.subject : 'WhatsApp notification',
+      message,
+    });
+    return res.status(result.sent ? 200 : 409).json({
+      ...result,
+      recipients: recipients.map((phone) => `+${phone}`),
+      ...(!result.sent ? { error: result.status } : {}),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/whatsapp/test', async (req, res, next) => {
   try {
     const qrStatus = getWhatsAppQrStatus();
     if (qrStatus.status !== 'CONNECTED') {
@@ -920,8 +947,16 @@ router.post('/whatsapp/test', async (_req, res, next) => {
       .prepare('SELECT contact_phone, donation_config_json FROM site_settings WHERE key = ?')
       .get('default');
     const donationConfig = mapSettings(settingsRow).donationConfig || {};
+    const requestedRecipient =
+      typeof req.body?.recipient === 'string' ? req.body.recipient.trim() : '';
+    const adminPhone = requestedRecipient;
+    const recipients = String(adminPhone || '')
+      .split(',')
+      .map((phone) => phone.replace(/\D/g, ''))
+      .filter(Boolean)
+      .map((phone) => `+${phone}`);
     const result = await sendAdminWhatsAppNotification({
-      adminPhone: donationConfig.adminWhatsappNumbers || settingsRow?.contact_phone,
+      adminPhone,
       callmebotKey: donationConfig.callmebotApiKey,
       subject: 'WhatsApp Admin Test',
       message: `WhatsApp test from Rewild Sri Lanka admin. Sender: ${qrStatus.sender || qrStatus.user}. This confirms the configured admin recipient can receive alerts.`,
@@ -929,6 +964,7 @@ router.post('/whatsapp/test', async (_req, res, next) => {
 
     return res.status(result.sent ? 200 : 409).json({
       ...result,
+      recipient: recipients.join(', '),
       ...(!result.sent ? { error: result.status } : {}),
     });
   } catch (error) {

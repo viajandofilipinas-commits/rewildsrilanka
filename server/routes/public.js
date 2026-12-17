@@ -174,7 +174,7 @@ router.post('/applications', publicFormLimiter, async (req, res, next) => {
     await notifyApplicationReceived(application, adminNotifyTo);
 
     const waResult = await sendAdminWhatsAppNotification({
-      adminPhone: donationConfig.adminWhatsappNumbers || settingsRow?.contact_phone,
+      adminPhone: donationConfig.adminWhatsappNumbers,
       callmebotKey: donationConfig.callmebotApiKey,
       subject: `Volunteer Application #${application._id}`,
       message:
@@ -275,10 +275,12 @@ router.post('/prospects', publicFormLimiter, async (req, res, next) => {
     const prospect = mapProspect(created);
 
     const settingsRow = db
-      .prepare('SELECT contact_phone FROM site_settings WHERE key = ?')
+      .prepare('SELECT contact_phone, donation_config_json FROM site_settings WHERE key = ?')
       .get('default');
+    const donationConfig = mapSettings(settingsRow).donationConfig || {};
     const waResult = await sendAdminWhatsAppNotification({
-      adminPhone: settingsRow?.contact_phone,
+      adminPhone: donationConfig.adminWhatsappNumbers,
+      callmebotKey: donationConfig.callmebotApiKey,
       subject: `Visit / Inquiry (${prospect.interestArea})`,
       message:
         `New Camp Inquiry / Visit Request — Rewild Sri Lanka\n` +
@@ -381,7 +383,7 @@ router.post('/donations/checkout', publicFormLimiter, async (req, res, next) => 
       .get('default');
     const donationConfig = mapSettings(settingsRow).donationConfig || {};
     await sendAdminWhatsAppNotification({
-      adminPhone: donationConfig.adminWhatsappNumbers || settingsRow?.contact_phone,
+      adminPhone: donationConfig.adminWhatsappNumbers,
       callmebotKey: donationConfig.callmebotApiKey,
       subject: `New Donation (${orderId})`,
       message:
@@ -496,7 +498,7 @@ router.post('/donations/payhere/notify', async (req, res, next) => {
         .get('default');
       const donationConfig = mapSettings(settingsRow).donationConfig || {};
       await sendAdminWhatsAppNotification({
-        adminPhone: donationConfig.adminWhatsappNumbers || settingsRow?.contact_phone,
+        adminPhone: donationConfig.adminWhatsappNumbers,
         callmebotKey: donationConfig.callmebotApiKey,
         subject: `Verified Donation (${mappedDonation.paymentReference})`,
         message:

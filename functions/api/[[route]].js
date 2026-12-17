@@ -57,16 +57,57 @@ async function logChannel(db, channel, recipient, subject, text, status) {
 }
 
 async function sendWhatsApp(env, adminPhonesInput, subject, message, callmebotOverride = '') {
-  const rawList = String(adminPhonesInput || env.ADMIN_WHATSAPP_TO || '+94777771348');
+  const rawList = String(adminPhonesInput || '');
   const phones = rawList
     .split(',')
     .map((p) => normalizePhoneDigits(p))
     .filter(Boolean);
-  if (phones.length === 0) return { waUrl: '' };
+  if (phones.length === 0) {
+    await logChannel(
+      env.DB,
+      'whatsapp',
+      'not configured',
+      subject,
+      message,
+      'Skipped (WhatsApp Alert Recipient Number(s) is empty)'
+    );
+    return { waUrl: '' };
+  }
 
   const primaryPhone = phones[0];
   const waUrl = `https://wa.me/${primaryPhone}?text=${encodeURIComponent(message)}`;
+  const qrApiBase = (env.WHATSAPP_QR_API_URL || '').trim().replace(/\/$/, '');
   const callmebotKey = (callmebotOverride || env.CALLMEBOT_APIKEY || '').trim();
+
+  // 1. Forward to Railway WhatsApp QR service if configured
+  if (qrApiBase && env.AUTH_SECRET) {
+    try {
+      const token = createAuthToken(
+        { id: 1, email: env.ADMIN_EMAIL || 'admin@rewildsrilanka.org', role: 'admin' },
+        env.AUTH_SECRET
+      );
+      const res = await fetch(`${qrApiBase}/api/admin/whatsapp/send`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          recipients: phones.map((p) => `+${p}`),
+          subject,
+          message,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const deliveryStatus = res.ok
+        ? data.status || 'Sent via Railway WhatsApp QR'
+        : `Failed (Railway QR ${res.status}: ${data.error || 'error'})`;
+      await logChannel(env.DB, 'whatsapp', phones.map((p) => `+${p}`).join(', '), subject, message, deliveryStatus);
+      if (res.ok) return { waUrl };
+    } catch (err) {
+      await logChannel(env.DB, 'whatsapp', phones.map((p) => `+${p}`).join(', '), subject, message, `Failed (Railway QR: ${err.message})`);
+    }
+  }
 
   for (const targetPhone of phones) {
     if (env.WHATSAPP_CLOUD_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) {
@@ -351,7 +392,7 @@ app.post('/public/applications', async (c) => {
   const dc = mapSettings(settingsRow).donationConfig || {};
   const wa = await sendWhatsApp(
     c.env,
-    dc.adminWhatsappNumbers || settingsRow?.contact_phone,
+    dc.adminWhatsappNumbers,
     `Volunteer Application #${application._id}`,
     `New Volunteer Application (#${application._id}) — Rewild Sri Lanka\nName: ${application.fullName}\nType: ${application.applicationType} (${application.participantsCount})\nCountry: ${application.country}\nPhone: ${application.phone} | Email: ${application.email}`,
     dc.callmebotApiKey || ''
@@ -430,7 +471,7 @@ app.post('/public/prospects', async (c) => {
   const dc = mapSettings(settingsRow).donationConfig || {};
   const wa = await sendWhatsApp(
     c.env,
-    dc.adminWhatsappNumbers || settingsRow?.contact_phone,
+    dc.adminWhatsappNumbers,
     `Visit / Inquiry (${prospect.interestArea})`,
     `New Camp Inquiry — Rewild Sri Lanka\nName: ${prospect.name}\nInterest: ${prospect.interestArea}\nEmail: ${prospect.email}\nMessage: ${prospect.message || '—'}`,
     dc.callmebotApiKey || ''
@@ -524,7 +565,7 @@ app.post('/public/donations/checkout', async (c) => {
 
   await sendWhatsApp(
     c.env,
-    dc.adminWhatsappNumbers || settingsRow?.contact_phone,
+    dc.adminWhatsappNumbers,
     `New Donation (${orderId})`,
     `New Donation Started — Rewild Sri Lanka\nDonor: ${donorName}\nAmount: ${currency} ${Number(amount).toFixed(2)}\nPurpose: ${purpose}\nStatus: Pending PayHere verification\nReference: ${orderId}`,
     dc.callmebotApiKey || ''
@@ -597,7 +638,7 @@ app.post('/public/donations/payhere/notify', async (c) => {
     const dc = mapSettings(settingsRow).donationConfig || {};
     await sendWhatsApp(
       c.env,
-      dc.adminWhatsappNumbers || settingsRow?.contact_phone,
+      dc.adminWhatsappNumbers,
       `Verified Donation (${order_id})`,
       `Verified Donation — ${row.donor_name}: ${row.currency} ${row.amount} (${order_id})`,
       dc.callmebotApiKey || ''

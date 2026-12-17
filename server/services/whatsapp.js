@@ -27,7 +27,7 @@ export function buildAdminWhatsAppUrl(adminPhone, message) {
 }
 
 export async function sendAdminWhatsAppNotification({ adminPhone, callmebotKey: configuredCallmebotKey, subject, message }) {
-  const targetPhones = String(adminPhone || process.env.ADMIN_WHATSAPP_TO || '')
+  const targetPhones = String(adminPhone || '')
     .split(',')
     .map(normalizePhoneDigits)
     .filter(Boolean);

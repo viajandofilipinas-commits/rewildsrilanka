@@ -77,65 +77,22 @@ function saveLog(recipient, subject, message, deliveryStatus) {
   }
 }
 
-function normalizePhoneDigits(phone) {
-  return String(phone || '').replace(/\D/g, '');
-}
-
-function getConfiguredAdminNumbers() {
-  try {
-    const row = getDb()
-      .prepare('SELECT contact_phone, donation_config_json FROM site_settings WHERE key = ?')
-      .get('default');
-    const config = row?.donation_config_json ? JSON.parse(row.donation_config_json) : {};
-    return String(config.adminWhatsappNumbers || row?.contact_phone || '')
-      .split(',')
-      .map(normalizePhoneDigits)
-      .filter(Boolean);
-  } catch (error) {
-    console.error('[whatsapp-qr] Could not read configured admin number:', error.message);
-    return [];
-  }
-}
-
-function getCredentialsPhone(credentials) {
-  return normalizePhoneDigits(
-    String(credentials?.me?.id || '')
-      .split('@')[0]
-      .split(':')[0]
-  );
-}
-
-function clearMismatchedSession(credentials) {
-  const linkedPhone = getCredentialsPhone(credentials);
-  const configuredNumbers = getConfiguredAdminNumbers();
-  if (!linkedPhone || configuredNumbers.length === 0 || configuredNumbers.includes(linkedPhone)) {
-    return false;
-  }
-
-  if (socket) {
-    socket.end(undefined);
-    socket = null;
-  }
-  clearTimeout(reconnectTimer);
-  fs.rmSync(SESSION_DIR, { recursive: true, force: true });
-  status = 'DISCONNECTED';
-  qr = '';
-  connectedUser = '';
-  sessionPaired = false;
-  lastError = `Discarded saved WhatsApp session +${linkedPhone}; pairing QR will be generated for configured admin +${configuredNumbers[0]}.`;
-  return true;
+function formatDisplayPhone(rawJidOrDigits) {
+  const digits = String(rawJidOrDigits || '')
+    .split('@')[0]
+    .split(':')[0]
+    .replace(/\D/g, '')
+    .replace(/^521(\d{10})$/, '52$1');
+  return digits ? `+${digits}` : '';
 }
 
 export function getWhatsAppQrStatus() {
-  const senderDigits = String(socket?.user?.id || '')
-    .split('@')[0]
-    .split(':')[0]
-    .replace(/\D/g, '');
+  const sender = formatDisplayPhone(socket?.user?.id);
   return {
     status,
     qr: status === 'QR_READY' ? qr : '',
     user: connectedUser,
-    sender: senderDigits ? `+${senderDigits}` : '',
+    sender,
     lastError,
   };
 }
@@ -150,8 +107,6 @@ export async function restoreWhatsAppQrSession() {
     if (!fs.existsSync(credsPath)) return false;
     const credentials = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
     if (!credentials?.me) return false;
-
-    if (clearMismatchedSession(credentials)) return false;
 
     sessionPaired = true;
     await connectWhatsAppQr();
@@ -233,11 +188,8 @@ export async function connectWhatsAppQr() {
         sessionPaired = true;
         lastError = '';
         qr = '';
-        const linkedNumber = String(socket?.user?.id || '')
-          .split('@')[0]
-          .split(':')[0]
-          .replace(/\D/g, '');
-        connectedUser = socket?.user?.name || (linkedNumber ? `+${linkedNumber}` : 'WhatsApp linked');
+        const formattedSender = formatDisplayPhone(socket?.user?.id);
+        connectedUser = socket?.user?.name || formattedSender || 'WhatsApp linked';
       }
 
       if (connection === 'close') {

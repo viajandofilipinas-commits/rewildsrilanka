@@ -6,8 +6,8 @@ compatibility_flags = ["nodejs_compat"]
 [vars]
 ADMIN_NAME = "Camp Administrator"
 ADMIN_EMAIL = "admin@rewildsrilanka.org"
-ADMIN_WHATSAPP_TO = "94777771348"
 PAYHERE_SANDBOX = "true"
+WHATSAPP_QR_API_URL = "https://rewild-whatsapp-api-production.up.railway.app"
 
 [[d1_databases]]
 binding = "DB"
