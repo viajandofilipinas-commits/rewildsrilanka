@@ -254,6 +254,9 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
   const whatsappRecipientDigits = String(settings?.donationConfig?.adminWhatsappNumbers || '')
     .split(',')[0]
     .replace(/\D/g, '');
+  const whatsappConnectionName =
+    adminUser?.name ||
+    (whatsappQrStatus.user !== whatsappQrStatus.sender ? whatsappQrStatus.user : '');
   const senderMatchesRecipient =
     whatsappSenderDigits && whatsappRecipientDigits && whatsappSenderDigits === whatsappRecipientDigits;
 
@@ -1548,11 +1551,8 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
                   <strong>WhatsApp QR Connection</strong>
                   <span style={{ display: 'block', marginTop: '0.35rem', color: 'var(--text-muted)' }}>
                     {whatsappQrStatus.status === 'CONNECTED'
-                      ? `Connected as ${whatsappQrStatus.user || whatsappQrStatus.sender || 'WhatsApp'}${
-                          whatsappQrStatus.sender &&
-                          whatsappQrStatus.user !== whatsappQrStatus.sender
-                            ? ` (${whatsappQrStatus.sender})`
-                            : ''
+                      ? `Connected as ${whatsappConnectionName || whatsappQrStatus.user || 'WhatsApp'}${
+                          whatsappQrStatus.sender ? ` (${whatsappQrStatus.sender})` : ''
                         }${whatsappRecipientDigits ? ` — alerts to +${whatsappRecipientDigits}` : ''}`
                       : whatsappQrStatus.status === 'QR_READY'
                         ? 'QR code ready to scan'
@@ -1624,7 +1624,7 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
                 {whatsappQrStatus.status === 'CONNECTED' && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem', marginTop: '1rem' }}>
                     <p style={{ margin: 0, color: 'var(--forest-deep)' }}>
-                      Connected{whatsappQrStatus.user ? ` as ${whatsappQrStatus.user}` : ''}
+                      Connected as {whatsappConnectionName || whatsappQrStatus.user || 'WhatsApp'}
                       {whatsappQrStatus.sender ? ` (${whatsappQrStatus.sender})` : ''}. This linked
                       account sends alerts to the recipient configured below
                       {whatsappRecipientDigits ? ` (+${whatsappRecipientDigits})` : ''}.
