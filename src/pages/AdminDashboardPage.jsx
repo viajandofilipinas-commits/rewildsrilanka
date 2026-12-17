@@ -255,8 +255,9 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
     .split(',')[0]
     .replace(/\D/g, '');
   const whatsappConnectionName =
-    adminUser?.name ||
-    (whatsappQrStatus.user !== whatsappQrStatus.sender ? whatsappQrStatus.user : '');
+    whatsappQrStatus.user && whatsappQrStatus.user !== whatsappQrStatus.sender
+      ? whatsappQrStatus.user
+      : adminUser?.name;
   const senderMatchesRecipient =
     whatsappSenderDigits && whatsappRecipientDigits && whatsappSenderDigits === whatsappRecipientDigits;
 
