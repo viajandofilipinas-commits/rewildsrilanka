@@ -460,6 +460,8 @@ export default function Stage4App({ showChatbot = false }) {
           impactStatsData={impactStatsList}
           updatesData={updatesList}
           heroHeadline={overview?.settings?.heroHeadline || 'Together, We Can Rewild Sri Lanka.'}
+          heroSlidesOverride={overview?.settings?.donationConfig?.heroSlides}
+          aboutCampImage={overview?.settings?.donationConfig?.aboutCampImage}
           isLiveApi={apiOnline}
         />
       )}

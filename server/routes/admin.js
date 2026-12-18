@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import {
   getDb,
@@ -10,9 +12,10 @@ import {
   mapVolunteer,
 } from '../config/db.js';
 import { requireAdmin } from '../middleware/auth.js';
-import { uploadImage } from '../middleware/upload.js';
+import { getUploadsDir, uploadImage } from '../middleware/upload.js';
 import { csvSafeCell } from '../middleware/security.js';
 import { notifyApplicationStatusChanged } from '../services/mailer.js';
+import { storeUploadedImage } from '../services/imageStorage.js';
 import {
   connectWhatsAppQr,
   disconnectWhatsAppQr,
@@ -972,12 +975,43 @@ router.post('/whatsapp/test', async (req, res, next) => {
   }
 });
 
-// Image upload
-router.post('/upload', uploadImage.single('image'), (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ error: 'No image file provided.' });
+router.get('/media/usage', (_req, res) => {
+  const limitMb = Math.max(10, Number(process.env.MEDIA_STORAGE_LIMIT_MB || 100));
+  const limitBytes = limitMb * 1024 * 1024;
+  let usedBytes = 0;
+  let count = 0;
+
+  const uploadsDir = getUploadsDir();
+  if (fs.existsSync(uploadsDir)) {
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.isFile()) {
+          usedBytes += fs.statSync(full).size;
+          count += 1;
+        }
+      }
+    };
+    walk(uploadsDir);
   }
-  return res.status(201).json({ url: `/uploads/${req.file.filename}` });
+
+  const percent = Math.min(100, Math.round((usedBytes / limitBytes) * 100));
+  const warningLevel = percent >= 90 ? 'critical' : percent >= 75 ? 'warning' : 'ok';
+  return res.json({ usedBytes, limitBytes, count, percent, warningLevel, storageMode: 'disk' });
+});
+
+// Image upload
+router.post('/upload', uploadImage.single('image'), async (req, res, next) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'No image file provided.' });
+    }
+    const url = await storeUploadedImage(req.file);
+    return res.status(201).json({ url });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 export default router;

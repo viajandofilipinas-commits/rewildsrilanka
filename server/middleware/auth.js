@@ -1,8 +1,22 @@
 import crypto from 'node:crypto';
 import { getDb } from '../config/db.js';
 
-const AUTH_SECRET = process.env.AUTH_SECRET || 'rewild-dev-secret-change-in-prod';
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12;
+
+function getAuthSecret() {
+  const secret = process.env.AUTH_SECRET?.trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (!secret || secret.length < 32) {
+      throw new Error('AUTH_SECRET must contain at least 32 characters in production.');
+    }
+    return secret;
+  }
+  return secret || 'rewild-dev-secret-change-in-prod';
+}
+
+export function validateAuthConfig() {
+  getAuthSecret();
+}
 
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -28,7 +42,7 @@ export function createAuthToken(user) {
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const signature = crypto
-    .createHmac('sha256', AUTH_SECRET)
+    .createHmac('sha256', getAuthSecret())
     .update(encoded)
     .digest('base64url');
   return `${encoded}.${signature}`;
@@ -41,7 +55,7 @@ export function verifyAuthToken(token) {
 
   const [encoded, signature] = parts;
   const expectedSig = crypto
-    .createHmac('sha256', AUTH_SECRET)
+    .createHmac('sha256', getAuthSecret())
     .update(encoded)
     .digest('base64url');
 

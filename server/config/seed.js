@@ -5,13 +5,19 @@ export function seedInitialData() {
   const db = getDb();
 
   const adminEmail = (process.env.ADMIN_EMAIL || 'admin@rewildsrilanka.org').toLowerCase();
-  const adminPassword = process.env.ADMIN_PASSWORD || 'RewildAdmin2026!';
   const adminName = process.env.ADMIN_NAME || 'Camp Administrator';
 
   const existingAdmin = db
     .prepare('SELECT id FROM admin_users WHERE email = ?')
     .get(adminEmail);
   if (!existingAdmin) {
+    const adminPassword =
+      process.env.ADMIN_PASSWORD ||
+      (process.env.NODE_ENV === 'production' ? '' : 'RewildAdmin2026!');
+    if (!adminPassword) {
+      throw new Error('ADMIN_PASSWORD is required to create the production admin account.');
+    }
+
     db.prepare(
       'INSERT INTO admin_users (name, email, password_hash, role) VALUES (?, ?, ?, ?)'
     ).run(adminName, adminEmail, hashPassword(adminPassword), 'admin');

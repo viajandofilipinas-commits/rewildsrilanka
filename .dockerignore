@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+server/.env
+server/.env.*
+node_modules
+server/node_modules
+dist
+server/data
+server/uploads
+.wrangler
+.lh
+.history

@@ -4,24 +4,15 @@ import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const UPLOADS_DIR = path.resolve(__dirname, '../uploads');
+const DEFAULT_UPLOADS_DIR = path.resolve(__dirname, '../uploads');
 
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+export function getUploadsDir() {
+  const uploadsDir = path.resolve(process.env.UPLOADS_DIR || DEFAULT_UPLOADS_DIR);
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+  return uploadsDir;
 }
-
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-    const base = path
-      .basename(file.originalname || 'image', ext)
-      .toLowerCase()
-      .replace(/[^a-z0-9-_]/g, '-')
-      .slice(0, 40);
-    cb(null, `${Date.now()}-${base}${ext}`);
-  },
-});
 
 const ALLOWED_TYPES = new Set([
   'image/jpeg',
@@ -32,7 +23,7 @@ const ALLOWED_TYPES = new Set([
 ]);
 
 export const uploadImage = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_TYPES.has(file.mimetype)) {

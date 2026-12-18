@@ -1,8 +1,11 @@
 node_modules
 server/node_modules
 server/data
+server/uploads
 .wrangler
 dist
 .DS_Store
 *.local
 server/.env
+.env.production
+/data

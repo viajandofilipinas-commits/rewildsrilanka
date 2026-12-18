@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BrandLogo } from '../components/BrandLogo';
+import { compressImageFile, formatBytes } from '../utils/imageCompress';
 import {
   adminDelete,
   adminGet,
@@ -56,6 +57,10 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
   const [gallery, setGallery] = useState([]);
   const [settings, setSettings] = useState(null);
   const [emailLogs, setEmailLogs] = useState([]);
+  const [mediaUsage, setMediaUsage] = useState(null);
+  const [galleryTabFilter, setGalleryTabFilter] = useState('All');
+  const [carouselUrlDraft, setCarouselUrlDraft] = useState('');
+  const [carouselCaptionDraft, setCarouselCaptionDraft] = useState('');
   const [whatsappQrStatus, setWhatsappQrStatus] = useState({ status: 'DISCONNECTED', qr: '', user: '' });
   const [whatsappQrAvailable, setWhatsappQrAvailable] = useState(null);
   const [whatsappQrBusy, setWhatsappQrBusy] = useState(false);
@@ -132,7 +137,7 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
   };
 
   const loadAllAdminData = async () => {
-    const [dashRes, appRes, volRes, projRes, donRes, repRes, prosRes, galRes, setRes, logRes] =
+    const [dashRes, appRes, volRes, projRes, donRes, repRes, prosRes, galRes, setRes, logRes, usageRes] =
       await Promise.all([
         adminGet('/dashboard'),
         adminGet('/applications'),
@@ -144,6 +149,7 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
         adminGet('/gallery'),
         adminGet('/settings'),
         adminGet('/email-logs'),
+        adminGet('/media/usage').catch(() => null),
       ]);
     setDashboard(dashRes);
     setApplications(appRes.applications || []);
@@ -155,6 +161,7 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
     setGallery(galRes.items || []);
     setSettings(setRes.settings || {});
     setEmailLogs(logRes.logs || []);
+    setMediaUsage(usageRes);
     if (onDataMutated) onDataMutated();
   };
 
@@ -282,12 +289,33 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
   const handleImageFileUpload = async (file, onUrl) => {
     if (!file) return;
     try {
-      const { url } = await uploadAdminImage(file);
-      onUrl(url);
-      flashNotice('Image uploaded.');
+      const compressed = await compressImageFile(file);
+      const { url } = await uploadAdminImage(compressed);
+      await onUrl(url);
+      const usage = await adminGet('/media/usage').catch(() => null);
+      if (usage) setMediaUsage(usage);
+      flashNotice(
+        compressed.size < file.size
+          ? `Compressed (${formatBytes(file.size)} → ${formatBytes(compressed.size)}) and uploaded.`
+          : `Image uploaded (${formatBytes(compressed.size)}).`
+      );
     } catch (err) {
       flashNotice(err.message);
     }
+  };
+
+  const saveHeroSlides = async (nextSlides, message) => {
+    const updatedSettings = {
+      ...(settings || {}),
+      donationConfig: {
+        ...((settings || {}).donationConfig || {}),
+        heroSlides: nextSlides,
+      },
+    };
+    const res = await adminPut('/settings', updatedSettings);
+    setSettings(res.settings || updatedSettings);
+    if (onDataMutated) onDataMutated();
+    flashNotice(message);
   };
 
   if (checkingAuth) {
@@ -1423,123 +1451,412 @@ export function AdminDashboardPage({ onExitAdmin, onDataMutated }) {
           {/* 7. CONTENT & GALLERY */}
           {activeTab === 'gallery' && (
             <div>
-              <h2>Content &amp; Gallery</h2>
-              <form
-                className="admin-panel form-grid"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  await adminPost('/gallery', { ...galleryForm, isPublished: true });
-                  setGalleryForm({
-                    title: '',
-                    category: 'Reforestation',
-                    section: 'Central Highlands',
-                    caption: '',
-                    imageUrl: '/uploads/project-ridge.jpg',
-                  });
-                  await loadAllAdminData();
-                  flashNotice('Gallery photo added.');
-                }}
-              >
-                <div className="form-field">
-                  <label>Photo Title</label>
-                  <input
-                    required
-                    value={galleryForm.title}
-                    onChange={(e) => setGalleryForm({ ...galleryForm, title: e.target.value })}
-                  />
-                </div>
-                <div className="form-field">
-                  <label>Category</label>
-                  <select
-                    value={galleryForm.category}
-                    onChange={(e) => setGalleryForm({ ...galleryForm, category: e.target.value })}
-                  >
-                    {GALLERY_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="form-field">
-                  <label>Mountain Section</label>
-                  <input
-                    value={galleryForm.section}
-                    onChange={(e) => setGalleryForm({ ...galleryForm, section: e.target.value })}
-                  />
-                </div>
-                <div className="form-field">
-                  <label>Upload Photograph</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) =>
-                      handleImageFileUpload(e.target.files?.[0], (url) =>
-                        setGalleryForm({ ...galleryForm, imageUrl: url })
-                      )
-                    }
-                  />
-                </div>
-                <div className="form-field full">
-                  <label>Image URL</label>
-                  <input
-                    required
-                    value={galleryForm.imageUrl}
-                    onChange={(e) => setGalleryForm({ ...galleryForm, imageUrl: e.target.value })}
-                  />
-                </div>
-                <div className="form-field full">
-                  <label>Caption</label>
-                  <input
-                    value={galleryForm.caption}
-                    onChange={(e) => setGalleryForm({ ...galleryForm, caption: e.target.value })}
-                  />
-                </div>
-                <div className="form-field full">
-                  <button type="submit" className="btn btn-primary btn-sm" style={{ width: 'fit-content' }}>
-                    Add to Gallery
-                  </button>
-                </div>
-              </form>
+              <h2>Photo &amp; Media Manager</h2>
 
-              <div className="admin-gallery-grid" style={{ marginTop: '1.25rem' }}>
-                {gallery.map((item) => (
-                  <div key={item._id} className="admin-gallery-card">
-                    <img src={item.imageUrl} alt={item.title} />
-                    <div style={{ padding: '0.85rem' }}>
-                      <div className="project-location">{item.category}</div>
-                      <strong style={{ display: 'block', marginBottom: '0.4rem' }}>
-                        {item.title}
-                      </strong>
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <button
-                          type="button"
-                          className="btn btn-outline-dark btn-sm"
-                          onClick={async () => {
-                            await adminPut(`/gallery/${item._id}`, {
-                              isPublished: !item.isPublished,
+              {/* Storage Quota Meter */}
+              {mediaUsage && (
+                <div
+                  className={`storage-meter ${mediaUsage.warningLevel || 'ok'}`}
+                  style={{ marginBottom: '1.25rem' }}
+                >
+                  <div className="storage-meter-head">
+                    <strong>
+                      Photo Storage ({mediaUsage.storageMode === 'r2' ? 'Cloudflare R2' : mediaUsage.storageMode === 'd1' ? 'Cloudflare D1' : 'Server Disk'}):{' '}
+                      {formatBytes(mediaUsage.usedBytes)} / {formatBytes(mediaUsage.limitBytes)} ({mediaUsage.percent}%)
+                    </strong>
+                    <span>{mediaUsage.count} uploaded file(s) · Auto-compressed before upload</span>
+                  </div>
+                  <div className="progress-track" style={{ marginBottom: '0.45rem' }}>
+                    <div
+                      className="progress-fill"
+                      style={{
+                        width: `${mediaUsage.percent}%`,
+                        background:
+                          mediaUsage.warningLevel === 'critical'
+                            ? '#b42318'
+                            : mediaUsage.warningLevel === 'warning'
+                              ? '#b54708'
+                              : 'var(--green-natural)',
+                      }}
+                    />
+                  </div>
+                  {mediaUsage.warningLevel !== 'ok' && (
+                    <small style={{ fontWeight: 600 }}>
+                      {mediaUsage.warningLevel === 'critical'
+                        ? 'Storage is almost full! Delete unused photos or enable Cloudflare R2 before uploading more.'
+                        : 'Photo storage is filling up (75%+). Consider removing unused photos or enabling Cloudflare R2.'}
+                    </small>
+                  )}
+                </div>
+              )}
+
+              {/* 1. Hero Background Carousel (Collapsible) */}
+              <details className="admin-accordion" open>
+                <summary>
+                  <span>Hero Background Carousel (Auto-rotates every 5s)</span>
+                  <span className="demo-pill">
+                    {(settings?.donationConfig?.heroSlides || []).length || 'Default'} slides
+                  </span>
+                </summary>
+                <div className="admin-accordion-body">
+                  <div className="form-grid" style={{ marginBottom: '1rem' }}>
+                    <div className="form-field">
+                      <label>Upload New Carousel Photo (auto-compressed)</label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          handleImageFileUpload(file, async (url) => {
+                            const current = settings?.donationConfig?.heroSlides || [];
+                            const next = [
+                              ...current,
+                              { src: url, alt: carouselCaptionDraft || 'Rewild Sri Lanka mountain forest' },
+                            ];
+                            setCarouselCaptionDraft('');
+                            await saveHeroSlides(next, 'Carousel photo added.');
+                          });
+                        }}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>Caption / Alt Text (optional)</label>
+                      <input
+                        placeholder="e.g. Morning mist over North Ridge"
+                        value={carouselCaptionDraft}
+                        onChange={(e) => setCarouselCaptionDraft(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>Or Add Carousel Photo by URL</label>
+                      <input
+                        placeholder="https://... or /uploads/carousel/..."
+                        value={carouselUrlDraft}
+                        onChange={(e) => setCarouselUrlDraft(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-field" style={{ justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ width: 'fit-content' }}
+                        onClick={async () => {
+                          const url = carouselUrlDraft.trim();
+                          if (!url) return;
+                          const current = settings?.donationConfig?.heroSlides || [];
+                          const next = [
+                            ...current,
+                            { src: url, alt: carouselCaptionDraft || 'Rewild Sri Lanka mountain forest' },
+                          ];
+                          setCarouselUrlDraft('');
+                          setCarouselCaptionDraft('');
+                          await saveHeroSlides(next, 'Carousel photo URL added.');
+                        }}
+                      >
+                        Add URL to Carousel
+                      </button>
+                    </div>
+                  </div>
+
+                  {(settings?.donationConfig?.heroSlides || []).length === 0 ? (
+                    <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+                      Currently using default carousel photos from <code>public/uploads/carousel/</code> and published gallery items. Upload a photo above to customize the carousel order directly from Admin.
+                    </p>
+                  ) : (
+                    <div className="admin-gallery-grid">
+                      {(settings?.donationConfig?.heroSlides || []).map((slide, idx) => (
+                        <div key={`${slide.src}-${idx}`} className="admin-gallery-card">
+                          <img src={slide.src} alt={slide.alt || `Slide ${idx + 1}`} />
+                          <div style={{ padding: '0.8rem' }}>
+                            <div className="project-location">Slide #{idx + 1}</div>
+                            <strong style={{ display: 'block', marginBottom: '0.45rem', fontSize: '0.9rem' }}>
+                              {slide.alt || 'Hero Slide'}
+                            </strong>
+                            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-outline-dark btn-sm"
+                                disabled={idx === 0}
+                                onClick={async () => {
+                                  const list = [...(settings?.donationConfig?.heroSlides || [])];
+                                  [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+                                  await saveHeroSlides(list, 'Slide moved left.');
+                                }}
+                              >
+                                ←
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline-dark btn-sm"
+                                disabled={idx === (settings?.donationConfig?.heroSlides || []).length - 1}
+                                onClick={async () => {
+                                  const list = [...(settings?.donationConfig?.heroSlides || [])];
+                                  [list[idx + 1], list[idx]] = [list[idx], list[idx + 1]];
+                                  await saveHeroSlides(list, 'Slide moved right.');
+                                }}
+                              >
+                                →
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline-dark btn-sm"
+                                onClick={async () => {
+                                  const list = (settings?.donationConfig?.heroSlides || []).filter(
+                                    (_, i) => i !== idx
+                                  );
+                                  await saveHeroSlides(list, 'Carousel photo removed.');
+                                }}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </details>
+
+              {/* 2. Section & Gallery Photos (Collapsible) */}
+              <details className="admin-accordion">
+                <summary>
+                  <span>Section &amp; Gallery Photos (About Camp, Landscapes, Volunteers, Nursery, Reforestation, Camp)</span>
+                  <span className="demo-pill">{gallery.length} photos</span>
+                </summary>
+                <div className="admin-accordion-body">
+                  {/* About Camp Cover Photo */}
+                  <div className="admin-panel" style={{ marginBottom: '1.25rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '1rem' }}>
+                    <img
+                      src={settings?.donationConfig?.aboutCampImage || '/uploads/about-camp.jpg'}
+                      alt="About the Camp"
+                      style={{ width: '130px', height: '85px', objectFit: 'cover', borderRadius: '8px' }}
+                    />
+                    <div style={{ flex: 1, minWidth: '200px' }}>
+                      <div className="project-location">Homepage Section</div>
+                      <strong>About the Camp Cover Photo</strong>
+                      <div style={{ marginTop: '0.45rem' }}>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            handleImageFileUpload(file, async (url) => {
+                              const nextSettings = {
+                                ...(settings || {}),
+                                donationConfig: {
+                                  ...((settings || {}).donationConfig || {}),
+                                  aboutCampImage: url,
+                                },
+                              };
+                              const res = await adminPut('/settings', nextSettings);
+                              setSettings(res.settings || nextSettings);
+                              if (onDataMutated) onDataMutated();
                             });
-                            await loadAllAdminData();
                           }}
-                        >
-                          {item.isPublished ? 'Hide' : 'Show'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline-dark btn-sm"
-                          onClick={async () => {
-                            await adminDelete(`/gallery/${item._id}`);
-                            await loadAllAdminData();
-                            flashNotice('Photo deleted.');
-                          }}
-                        >
-                          Delete
-                        </button>
+                        />
                       </div>
                     </div>
                   </div>
-                ))}
-              </div>
+
+                  {/* Add Gallery Photo */}
+                  <form
+                    className="admin-panel form-grid"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await adminPost('/gallery', { ...galleryForm, isPublished: true });
+                      setGalleryForm({
+                        title: '',
+                        category: 'Reforestation',
+                        section: 'Central Highlands',
+                        caption: '',
+                        imageUrl: '/uploads/project-ridge.jpg',
+                      });
+                      await loadAllAdminData();
+                      flashNotice('Gallery photo added.');
+                    }}
+                  >
+                    <div className="form-field">
+                      <label>Photo Title</label>
+                      <input
+                        required
+                        value={galleryForm.title}
+                        onChange={(e) => setGalleryForm({ ...galleryForm, title: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>Section / Category</label>
+                      <select
+                        value={galleryForm.category}
+                        onChange={(e) => setGalleryForm({ ...galleryForm, category: e.target.value })}
+                      >
+                        {GALLERY_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label>Mountain Section Label</label>
+                      <input
+                        value={galleryForm.section}
+                        onChange={(e) => setGalleryForm({ ...galleryForm, section: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>Upload Photograph (auto-compressed)</label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) =>
+                          handleImageFileUpload(e.target.files?.[0], (url) =>
+                            setGalleryForm({ ...galleryForm, imageUrl: url })
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="form-field full">
+                      <label>Image URL</label>
+                      <input
+                        required
+                        value={galleryForm.imageUrl}
+                        onChange={(e) => setGalleryForm({ ...galleryForm, imageUrl: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-field full">
+                      <label>Caption</label>
+                      <input
+                        value={galleryForm.caption}
+                        onChange={(e) => setGalleryForm({ ...galleryForm, caption: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-field full">
+                      <button type="submit" className="btn btn-primary btn-sm" style={{ width: 'fit-content' }}>
+                        Add to Gallery
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="gallery-filters" style={{ marginTop: '1.25rem' }}>
+                    {['All', ...GALLERY_CATEGORIES].map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`filter-chip ${galleryTabFilter === cat ? 'active' : ''}`}
+                        onClick={() => setGalleryTabFilter(cat)}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="admin-gallery-grid" style={{ marginTop: '1rem' }}>
+                    {gallery
+                      .filter((item) => galleryTabFilter === 'All' || item.category === galleryTabFilter)
+                      .map((item) => (
+                        <div key={item._id} className="admin-gallery-card">
+                          <img src={item.imageUrl} alt={item.title} />
+                          <div style={{ padding: '0.85rem' }}>
+                            <div className="project-location">{item.category}</div>
+                            <strong style={{ display: 'block', marginBottom: '0.45rem' }}>
+                              {item.title}
+                            </strong>
+                            <label
+                              style={{
+                                display: 'block',
+                                fontSize: '0.78rem',
+                                color: 'var(--text-muted)',
+                                marginBottom: '0.5rem',
+                              }}
+                            >
+                              Replace photo:
+                              <input
+                                type="file"
+                                accept="image/*"
+                                style={{ marginTop: '0.25rem', width: '100%' }}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  handleImageFileUpload(file, async (url) => {
+                                    await adminPut(`/gallery/${item._id}`, { imageUrl: url });
+                                    await loadAllAdminData();
+                                  });
+                                }}
+                              />
+                            </label>
+                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                              <button
+                                type="button"
+                                className="btn btn-outline-dark btn-sm"
+                                onClick={async () => {
+                                  await adminPut(`/gallery/${item._id}`, {
+                                    isPublished: !item.isPublished,
+                                  });
+                                  await loadAllAdminData();
+                                }}
+                              >
+                                {item.isPublished ? 'Hide' : 'Show'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline-dark btn-sm"
+                                onClick={async () => {
+                                  await adminDelete(`/gallery/${item._id}`);
+                                  await loadAllAdminData();
+                                  flashNotice('Photo deleted.');
+                                }}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              </details>
+
+              {/* 3. Project Cover Photos (Collapsible) */}
+              <details className="admin-accordion">
+                <summary>
+                  <span>Reforestation Project Cover Photos</span>
+                  <span className="demo-pill">{projects.length} projects</span>
+                </summary>
+                <div className="admin-accordion-body">
+                  <div className="admin-gallery-grid">
+                    {projects.map((p) => (
+                      <div key={p._id} className="admin-gallery-card">
+                        <img src={p.coverImage || '/uploads/project-ridge.jpg'} alt={p.name} />
+                        <div style={{ padding: '0.85rem' }}>
+                          <div className="project-location">{p.status}</div>
+                          <strong style={{ display: 'block', marginBottom: '0.45rem' }}>
+                            {p.name}
+                          </strong>
+                          <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                            Replace cover photo (auto-compressed):
+                            <input
+                              type="file"
+                              accept="image/*"
+                              style={{ marginTop: '0.25rem', width: '100%' }}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                handleImageFileUpload(file, async (url) => {
+                                  await adminPut(`/projects/${p._id}`, { coverImage: url });
+                                  await loadAllAdminData();
+                                });
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </details>
             </div>
           )}
 

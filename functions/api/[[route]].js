@@ -249,10 +249,29 @@ app.get('/health', (c) =>
   c.json({ ok: true, service: 'rewildsrilanka-api', database: 'cloudflare-d1' })
 );
 
-// Optional R2 media reader
+// Media reader (supports D1-stored compressed images and optional R2 bucket)
 app.get('/media/:key', async (c) => {
+  const key = c.req.param('key');
+  if (key.startsWith('d1-')) {
+    const id = Number(key.slice(3));
+    if (!Number.isFinite(id) || id <= 0) return c.json({ error: 'Invalid media ID.' }, 400);
+    const row = await c.env.DB.prepare(
+      'SELECT mime_type, data_base64 FROM media_assets WHERE id = ?'
+    )
+      .bind(id)
+      .first();
+    if (!row) return c.json({ error: 'File not found.' }, 404);
+    const bytes = Buffer.from(row.data_base64, 'base64');
+    return new Response(bytes, {
+      headers: {
+        'Content-Type': row.mime_type || 'image/webp',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      },
+    });
+  }
+
   if (!c.env.MEDIA_BUCKET) return c.json({ error: 'R2 not configured.' }, 404);
-  const obj = await c.env.MEDIA_BUCKET.get(c.req.param('key'));
+  const obj = await c.env.MEDIA_BUCKET.get(key);
   if (!obj) return c.json({ error: 'File not found.' }, 404);
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
@@ -1157,8 +1176,21 @@ app.put('/admin/gallery/:id', async (c) => {
   const existing = await c.env.DB.prepare('SELECT * FROM gallery_items WHERE id = ?').bind(id).first();
   if (!existing) return c.json({ error: 'Gallery item not found.' }, 404);
   const b = await c.req.json().catch(() => ({}));
-  await c.env.DB.prepare("UPDATE gallery_items SET is_published = ?, updated_at = datetime('now') WHERE id = ?")
-    .bind(b.isPublished !== undefined ? (b.isPublished ? 1 : 0) : existing.is_published, id)
+  await c.env.DB.prepare(
+    `UPDATE gallery_items SET
+      title = ?, category = ?, section = ?, caption = ?, image_url = ?,
+      is_published = ?, updated_at = datetime('now')
+     WHERE id = ?`
+  )
+    .bind(
+      b.title !== undefined ? String(b.title).trim() : existing.title,
+      b.category !== undefined ? b.category : existing.category,
+      b.section !== undefined ? String(b.section).trim() : existing.section,
+      b.caption !== undefined ? String(b.caption).trim() : existing.caption,
+      b.imageUrl !== undefined ? String(b.imageUrl).trim() : existing.image_url,
+      b.isPublished !== undefined ? (b.isPublished ? 1 : 0) : existing.is_published,
+      id
+    )
     .run();
   const updated = await c.env.DB.prepare('SELECT * FROM gallery_items WHERE id = ?').bind(id).first();
   return c.json({ item: mapGalleryItem(updated) });
@@ -1222,27 +1254,73 @@ app.get('/admin/email-logs', async (c) => {
   return c.json({ logs: res.results || [] });
 });
 
-// Upload to R2 when bound; otherwise guide admin to paste external URL
-app.post('/admin/upload', async (c) => {
-  if (!c.env.MEDIA_BUCKET) {
-    return c.json(
-      {
-        error:
-          'Direct file upload requires a Cloudflare R2 bucket binding. Paste an external image URL (e.g. Cloudinary) in the Image URL field instead.',
-      },
-      503
-    );
+app.get('/admin/media/usage', async (c) => {
+  const limitMb = Math.max(10, Number(c.env.MEDIA_STORAGE_LIMIT_MB || 100));
+  const limitBytes = limitMb * 1024 * 1024;
+  let usedBytes = 0;
+  let count = 0;
+
+  try {
+    const row = await c.env.DB.prepare(
+      'SELECT COUNT(*) AS cnt, COALESCE(SUM(size_bytes), 0) AS total FROM media_assets'
+    ).first();
+    usedBytes = Number(row?.total || 0);
+    count = Number(row?.cnt || 0);
+  } catch {
+    usedBytes = 0;
+    count = 0;
   }
+
+  const percent = Math.min(100, Math.round((usedBytes / limitBytes) * 100));
+  const warningLevel = percent >= 90 ? 'critical' : percent >= 75 ? 'warning' : 'ok';
+  return c.json({
+    usedBytes,
+    limitBytes,
+    count,
+    percent,
+    warningLevel,
+    storageMode: c.env.MEDIA_BUCKET ? 'r2' : 'd1',
+  });
+});
+
+// Upload to R2 when bound; otherwise store compressed image in D1 media_assets
+app.post('/admin/upload', async (c) => {
   const form = await c.req.formData();
   const file = form.get('image');
   if (!file || typeof file === 'string') return c.json({ error: 'No image file provided.' }, 400);
   if (file.size > 5 * 1024 * 1024) return c.json({ error: 'Image must be 5 MB or smaller.' }, 400);
+
   const safeName = file.name.toLowerCase().replace(/[^a-z0-9.\-_]/g, '-').slice(-50);
-  const key = `${Date.now()}-${safeName}`;
-  await c.env.MEDIA_BUCKET.put(key, await file.arrayBuffer(), {
-    httpMetadata: { contentType: file.type || 'image/jpeg' },
-  });
-  return c.json({ url: `/api/media/${key}` }, 201);
+  const buffer = await file.arrayBuffer();
+
+  if (c.env.MEDIA_BUCKET) {
+    const key = `${Date.now()}-${safeName}`;
+    await c.env.MEDIA_BUCKET.put(key, buffer, {
+      httpMetadata: { contentType: file.type || 'image/webp' },
+    });
+    return c.json({ url: `/api/media/${key}`, sizeBytes: file.size }, 201);
+  }
+
+  const limitMb = Math.max(10, Number(c.env.MEDIA_STORAGE_LIMIT_MB || 100));
+  const limitBytes = limitMb * 1024 * 1024;
+  const usageRow = await c.env.DB.prepare(
+    'SELECT COALESCE(SUM(size_bytes), 0) AS total FROM media_assets'
+  ).first();
+  if (Number(usageRow?.total || 0) + file.size > limitBytes) {
+    return c.json(
+      { error: 'Photo storage limit reached. Delete unused images or enable Cloudflare R2.' },
+      507
+    );
+  }
+
+  const base64 = Buffer.from(buffer).toString('base64');
+  const info = await c.env.DB.prepare(
+    'INSERT INTO media_assets (filename, mime_type, size_bytes, data_base64) VALUES (?, ?, ?, ?)'
+  )
+    .bind(safeName, file.type || 'image/webp', file.size, base64)
+    .run();
+
+  return c.json({ url: `/api/media/d1-${info.meta.last_row_id}`, sizeBytes: file.size }, 201);
 });
 
 export const onRequest = handle(app);

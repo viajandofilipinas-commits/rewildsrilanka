@@ -13,7 +13,11 @@ import { fileURLToPath } from 'node:url';
 import { getDb } from '../config/db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SESSION_DIR = path.resolve(__dirname, '../data/whatsapp-session');
+const DEFAULT_SESSION_DIR = path.resolve(__dirname, '../data/whatsapp-session');
+
+function getSessionDir() {
+  return path.resolve(process.env.WHATSAPP_SESSION_DIR || DEFAULT_SESSION_DIR);
+}
 
 let socket = null;
 let status = 'DISCONNECTED';
@@ -103,7 +107,7 @@ export function hasWhatsAppQrSession() {
 
 export async function restoreWhatsAppQrSession() {
   try {
-    const credsPath = path.join(SESSION_DIR, 'creds.json');
+    const credsPath = path.join(getSessionDir(), 'creds.json');
     if (!fs.existsSync(credsPath)) return false;
     const credentials = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
     if (!credentials?.me) return false;
@@ -129,7 +133,7 @@ export async function connectWhatsAppQr() {
   lastError = '';
 
   try {
-    const credentialsPath = path.join(SESSION_DIR, 'creds.json');
+    const credentialsPath = path.join(getSessionDir(), 'creds.json');
     if (fs.existsSync(credentialsPath)) {
       const savedCredentials = JSON.parse(fs.readFileSync(credentialsPath, 'utf8'));
       if (savedCredentials?.me) {
@@ -137,7 +141,7 @@ export async function connectWhatsAppQr() {
       }
     }
 
-    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+    const { state, saveCreds } = await useMultiFileAuthState(getSessionDir());
     sessionPaired = Boolean(state.creds?.me);
     let version;
     let versionTimeout;
@@ -215,7 +219,7 @@ export async function connectWhatsAppQr() {
           connectedUser = '';
           sessionPaired = false;
           try {
-            fs.rmSync(SESSION_DIR, { recursive: true, force: true });
+            fs.rmSync(getSessionDir(), { recursive: true, force: true });
             lastError = 'Previous WhatsApp link was revoked or conflicted. Select Connect WhatsApp to generate a fresh QR code.';
           } catch (error) {
             lastError += ` (Could not clear previous link: ${error.message})`;

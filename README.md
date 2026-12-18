@@ -24,3 +24,4 @@ Requires **Node.js 22 LTS** (uses built-in `node:sqlite` — no separate databas
 - **PayHere (Sri Lanka):** Checkout & MD5-verified `notify_url` webhook supporting `LKR` and `USD`.
 - **Guided Camp Chatbot:** Built-in lightweight assistant (`CampChatbot`) helping visitors explore camp details, mountain sections, volunteer types, and donations.
 - **Deployment & Maintenance:** See [DEPLOYMENT.md](file:///Users/franivan/Documents/DeveOps/rewildsrilanka/DEPLOYMENT.md).
+- **Self-hosted production:** See [DEPLOYMENT_SELF_HOSTED.md](./DEPLOYMENT_SELF_HOSTED.md).

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CAMP_DAILY_RHYTHM,
   CAMP_FACILITIES,
@@ -35,6 +35,8 @@ export function Stage2HomePage({
   impactStatsData = DEMO_IMPACT_STATS,
   updatesData = LATEST_UPDATES,
   heroHeadline = 'Together, We Can Rewild Sri Lanka.',
+  heroSlidesOverride = null,
+  aboutCampImage = null,
   isLiveApi = false,
 }) {
   const [showAllProjects, setShowAllProjects] = useState(false);
@@ -43,6 +45,61 @@ export function Stage2HomePage({
   const [currency, setCurrency] = useState('USD');
   const [selectedAmount, setSelectedAmount] = useState(50);
   const [customAmount, setCustomAmount] = useState('');
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [portraitSlides, setPortraitSlides] = useState({});
+
+  const heroSlides = useMemo(() => {
+    if (Array.isArray(heroSlidesOverride) && heroSlidesOverride.length > 0) {
+      return heroSlidesOverride.filter((item) => item?.src);
+    }
+
+    const folderSlides = (typeof __HERO_CAROUSEL_FILES__ !== 'undefined' ? __HERO_CAROUSEL_FILES__ : []).map(
+      (src, index) => ({
+        src,
+        alt: `Rewild Sri Lanka highland reforestation scene ${index + 1}`,
+      })
+    );
+
+    const defaults =
+      folderSlides.length > 0
+        ? folderSlides
+        : [
+            {
+              src: '/uploads/hero-mountain.jpg',
+              alt: 'Misty Sri Lankan central highland mountain forest at sunrise',
+            },
+            {
+              src: '/uploads/project-ridge.jpg',
+              alt: 'Regenerating montane cloud forest ridge in Sri Lanka',
+            },
+            {
+              src: '/uploads/volunteers-planting.jpg',
+              alt: 'Volunteers planting native tree saplings on a highland slope',
+            },
+          ];
+
+    const seen = new Set(defaults.map((item) => item.src));
+    const extras = (galleryData || [])
+      .map((item) => ({
+        src: item.imageUrl || item.image,
+        alt: item.title || 'Rewild Sri Lanka reforestation photograph',
+      }))
+      .filter((item) => item.src && !seen.has(item.src) && seen.add(item.src));
+
+    return [...defaults, ...extras];
+  }, [galleryData, heroSlidesOverride]);
+
+  useEffect(() => {
+    if (heroSlides.length <= 1) return undefined;
+    const timer = setInterval(() => {
+      setHeroIndex((prev) => (prev + 1) % heroSlides.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [heroSlides.length, heroIndex]);
+
+  const stepHero = (delta) => {
+    setHeroIndex((prev) => (prev + delta + heroSlides.length) % heroSlides.length);
+  };
 
   const amountOptions = currency === 'LKR' ? LKR_DONATION_AMOUNTS : DONATION_AMOUNTS;
 
@@ -74,14 +131,61 @@ export function Stage2HomePage({
     <>
       {/* 1. Hero Section */}
       <section className="hero" aria-label="Introduction">
-        <img
-          className="hero-bg"
-          src={IMAGES.heroMountain}
-          alt="Misty Sri Lankan central highland mountain forest at sunrise"
-          fetchPriority="high"
-          decoding="async"
-        />
+        {heroSlides.map((slide, idx) => {
+          const isActive = idx === heroIndex;
+          const isPortrait = Boolean(portraitSlides[slide.src]);
+          return (
+            <div key={slide.src} className={`hero-slide ${isActive ? 'active' : ''}`}>
+              {isPortrait && (
+                <img
+                  className="hero-bg-ambient"
+                  src={IMAGES.heroMountain}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                />
+              )}
+              <img
+                className={`hero-bg ${isActive ? 'active' : ''} ${isPortrait ? 'portrait' : ''}`}
+                src={slide.src}
+                alt={slide.alt}
+                fetchPriority={idx === 0 ? 'high' : undefined}
+                decoding="async"
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalHeight > img.naturalWidth) {
+                    setPortraitSlides((prev) =>
+                      prev[slide.src] ? prev : { ...prev, [slide.src]: true }
+                    );
+                  }
+                }}
+              />
+            </div>
+          );
+        })}
         <div className="hero-scrim" />
+
+        {heroSlides.length > 1 && (
+          <>
+            <button
+              type="button"
+              className="hero-arrow hero-arrow-prev"
+              aria-label="Previous background photo"
+              onClick={() => stepHero(-1)}
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              className="hero-arrow hero-arrow-next"
+              aria-label="Next background photo"
+              onClick={() => stepHero(1)}
+            >
+              ›
+            </button>
+          </>
+        )}
+
         <div className="container hero-content">
           <span className="hero-tag">Central Highlands · Mountain Reforestation Camp</span>
           <h1>{heroHeadline}</h1>
@@ -116,6 +220,22 @@ export function Stage2HomePage({
             )}
           </div>
         </div>
+
+        {heroSlides.length > 1 && (
+          <div className="hero-dots" role="tablist" aria-label="Hero background slides">
+            {heroSlides.map((slide, idx) => (
+              <button
+                key={`${slide.src}-dot`}
+                type="button"
+                role="tab"
+                aria-selected={idx === heroIndex}
+                aria-label={`Show photo ${idx + 1}`}
+                className={`hero-dot ${idx === heroIndex ? 'active' : ''}`}
+                onClick={() => setHeroIndex(idx)}
+              />
+            ))}
+          </div>
+        )}
       </section>
 
       {/* 2. About the Camp (Stage 2 expanded camp story & daily life) */}
@@ -124,7 +244,7 @@ export function Stage2HomePage({
           <div className="about-grid">
             <div className="about-media">
               <img
-                src={IMAGES.aboutCamp}
+                src={aboutCampImage || IMAGES.aboutCamp}
                 alt="Rewild Sri Lanka mountain reforestation camp surrounded by highland trees"
                 loading="lazy"
                 decoding="async"
